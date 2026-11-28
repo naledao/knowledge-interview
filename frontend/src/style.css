@@ -41,6 +41,7 @@
   --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 * { box-sizing: border-box; }
+html, body { max-width: 100%; overflow-x: clip; }
 body { margin: 0; min-width: 320px; background: linear-gradient(180deg, #f8faff 0, #f8fafc 260px); }
 a { color: #2563eb; text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -87,11 +88,18 @@ button, input { font: inherit; }
 .page-note { color: #64748b; }
 .back-link { display: inline-block; margin-top: 10px; }
 :where(a, button, input, textarea, select):focus-visible { outline: 3px solid #93c5fd; outline-offset: 3px; }
-@media (min-width: 761px) and (max-width: 980px) {
-  .header-inner { gap: 12px; width: calc(100% - 32px); }
-  .desktop-nav a { padding: 0 9px; }
-  .settings-link { padding: 8px; }
-  .header-search { max-width: 235px; }
+@media (min-width: 761px) and (max-width: 1120px) {
+  .header-inner { gap: 10px; width: calc(100% - 28px); }
+  .desktop-nav { gap: 2px; }
+  .desktop-nav a { padding: 0 8px; gap: 5px; font-size: 13px; }
+  .header-search { flex: 1 1 150px; min-width: 0; max-width: 240px; }
+  .header-actions { gap: 6px; }
+  .native-server-link, .page-refresh-button { width: 34px; height: 34px; }
+  .settings-link { padding: 7px 8px; font-size: 13px; }
+}
+@media (min-width: 761px) and (max-width: 920px) {
+  .header-search { display: none; }
+  .header-actions { margin-left: auto; }
 }
 @media (max-width: 760px) {
   :root {
