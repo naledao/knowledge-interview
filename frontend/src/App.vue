@@ -5,7 +5,7 @@ import { routeNavigationDirection } from './router'
 import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS } from './utils/searchModeMemory'
 import SearchModeSelect from './components/SearchModeSelect.vue'
 import type { SearchMode } from './api/knowledge'
-import { BookOpenText, House, Compass, Search, KeyRound, Menu, X, RefreshCw, ServerCog, ChevronRight, Bot } from '@lucide/vue'
+import { BookOpenText, House, Compass, Search, KeyRound, Menu, X, RefreshCw, ServerCog, ChevronRight, Bot, PenTool } from '@lucide/vue'
 
 /** 全站导航：PC 展示横向导航与快捷搜索，移动端使用可收起菜单。 */
 const route = useRoute()
@@ -114,6 +114,9 @@ onUnmounted(() => {
           <button type="button" class="page-refresh-button" :class="{ 'is-refreshing': pageRefreshing }" aria-label="刷新当前页面" title="刷新当前页面" @click="refreshPage">
             <RefreshCw :size="19" aria-hidden="true" />
           </button>
+          <a v-if="isNativeAndroid" href="knowledgeinterview://settings/stylus" class="native-server-link" aria-label="手写笔模式" title="手写笔模式" @click="closeMenu">
+            <PenTool :size="19" aria-hidden="true" />
+          </a>
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/update" class="native-server-link" aria-label="检查更新" title="检查更新" @click="closeMenu">
             <RefreshCw :size="19" aria-hidden="true" />
           </a>
@@ -137,6 +140,7 @@ onUnmounted(() => {
           <RouterLink to="/" :class="{ 'is-active': activeSection === 'home' }" @click="closeMenu"><span class="mobile-nav-label"><House :size="18" />首页</span><ChevronRight :size="17" aria-hidden="true" /></RouterLink>
           <RouterLink to="/search" :class="{ 'is-active': activeSection === 'explore' }" @click="closeMenu"><span class="mobile-nav-label"><Compass :size="18" />探索</span><ChevronRight :size="17" aria-hidden="true" /></RouterLink>
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/ai" @click="closeMenu"><span class="mobile-nav-label"><Bot :size="18" />AI 助手</span><ChevronRight :size="17" aria-hidden="true" /></a>
+          <a v-if="isNativeAndroid" href="knowledgeinterview://settings/stylus" @click="closeMenu"><span class="mobile-nav-label"><PenTool :size="18" />手写笔模式</span><ChevronRight :size="17" aria-hidden="true" /></a>
           <RouterLink to="/api-key" :class="{ 'is-active': activeSection === 'settings' }" @click="closeMenu"><span class="mobile-nav-label"><KeyRound :size="18" />设置</span><ChevronRight :size="17" aria-hidden="true" /></RouterLink>
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/backend" @click="closeMenu">服务器设置<span aria-hidden="true">→</span></a>
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/proxy" @click="closeMenu">代理设置<span aria-hidden="true">→</span></a>

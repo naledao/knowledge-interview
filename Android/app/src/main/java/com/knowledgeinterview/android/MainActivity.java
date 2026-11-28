@@ -15,6 +15,7 @@ import android.os.Looper;
 import android.text.InputType;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -30,6 +31,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.knowledgeinterview.android.stylus.StylusModeController;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -51,6 +53,7 @@ public class MainActivity extends Activity {
     private static final long SPLASH_TIMEOUT_MS = 1200L;
     private WebView webView;
     private AppUpdater appUpdater;
+    private StylusModeController stylusController;
     private boolean initialUpdateChecked;
     private FrameLayout splashOverlay;
     private ValueAnimator splashPulseAnimator;
@@ -111,6 +114,10 @@ public class MainActivity extends Activity {
                         showTrojanProxyDialog();
                         return true;
                     }
+                    if ("/stylus".equals(uri.getPath())) {
+                        if (stylusController != null) stylusController.toggle();
+                        return true;
+                    }
                 }
                 return !("https".equalsIgnoreCase(uri.getScheme()) && HOST.equalsIgnoreCase(uri.getHost()));
             }
@@ -132,6 +139,8 @@ public class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.WHITE);
         root.addView(webView, new FrameLayout.LayoutParams(-1, -1));
+        stylusController = new StylusModeController(this);
+        stylusController.attach(root, webView);
         splashOverlay = buildSplashOverlay();
         root.addView(splashOverlay, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
@@ -657,7 +666,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (stylusController != null) stylusController.onDispatchTouchEvent(ev);
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
     public void onBackPressed() {
+        if (stylusController != null && stylusController.handleBackPressed()) return;
         if (webView != null && webView.canGoBack()) webView.goBack();
         else moveTaskToBack(true);
     }
@@ -679,6 +695,7 @@ public class MainActivity extends Activity {
             splashPulseAnimator.cancel();
             splashPulseAnimator = null;
         }
+        if (stylusController != null) { stylusController.destroy(); stylusController = null; }
         if (appUpdater != null) appUpdater.shutdown();
         if (webView != null) { webView.destroy(); webView = null; }
         super.onDestroy();
