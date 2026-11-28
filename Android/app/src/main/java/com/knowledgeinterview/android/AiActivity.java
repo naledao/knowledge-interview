@@ -126,9 +126,7 @@ public class AiActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setSupportZoom(false);
-        settings.setBuiltInZoomControls(false);
-        settings.setDisplayZoomControls(false);
+        WebViewZoomGuard.apply(webView);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -167,6 +165,7 @@ public class AiActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                WebViewZoomGuard.lockPageViewport(view);
                 if (!mainLoadFailed && isAllowed(url) && pendingCredentials != null && authDialog == null) {
                     AiCredentialStore.Credentials accepted = pendingCredentials;
                     pendingCredentials = null;

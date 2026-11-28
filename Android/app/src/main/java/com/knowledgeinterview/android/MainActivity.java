@@ -76,9 +76,7 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setSupportZoom(false);
-        settings.setBuiltInZoomControls(false);
-        settings.setDisplayZoomControls(false);
+        WebViewZoomGuard.apply(webView);
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             WebView.setWebContentsDebuggingEnabled(true);
         }
@@ -129,6 +127,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (url != null && url.startsWith("https://" + HOST + "/")) {
+                    WebViewZoomGuard.lockPageViewport(view);
                     dismissSplashOverlay();
                     // 首次进入内置页面后读取已保存 API Key，静默检查新版本。
                     if (!initialUpdateChecked) {
