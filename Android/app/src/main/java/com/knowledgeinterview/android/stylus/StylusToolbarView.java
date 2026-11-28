@@ -156,7 +156,7 @@ public final class StylusToolbarView extends FrameLayout {
         bgChip = createPillChip(context, "透明", "切换画布底板", () -> {
             if (listener != null) listener.onBackgroundCycleClicked();
         });
-        inputModeChip = createPillChip(context, "仅笔", "切换仅笔、笔+指或操控模式", () -> {
+        inputModeChip = createPillChip(context, "仅笔", "切换仅笔或操控模式", () -> {
             if (listener != null) listener.onInputModeCycleClicked();
         });
         contentRow.addView(bgChip);
@@ -271,9 +271,6 @@ public final class StylusToolbarView extends FrameLayout {
         if (inputMode == Stroke.InputMode.STYLUS_ONLY) {
             inputModeChip.setText("仅笔");
             styleChip(inputModeChip, true);
-        } else if (inputMode == Stroke.InputMode.STYLUS_AND_TOUCH) {
-            inputModeChip.setText("笔+指");
-            styleChip(inputModeChip, false);
         } else {
             inputModeChip.setText("操控");
             styleChipCustom(inputModeChip, 0xFFFEF3C7, 0xFFFDE68A, 0xFFB45309);

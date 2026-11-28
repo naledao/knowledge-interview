@@ -451,9 +451,7 @@ public final class StylusCanvasView extends View {
             boolean isHardwareEraser = toolType == MotionEvent.TOOL_TYPE_ERASER;
 
             if (!isStylus && !isHardwareEraser) {
-                if (inputMode == Stroke.InputMode.STYLUS_ONLY) {
-                    return false;
-                }
+                return false;
             }
 
             // 开始书写/擦除前确保离屏缓存已对齐当前滚动位置

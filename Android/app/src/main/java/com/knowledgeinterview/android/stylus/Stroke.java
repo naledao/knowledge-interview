@@ -27,7 +27,6 @@ public final class Stroke {
 
     public enum InputMode {
         STYLUS_ONLY,
-        STYLUS_AND_TOUCH,
         PASS_THROUGH
     }
 

@@ -61,7 +61,6 @@ public final class StylusModeController implements StylusToolbarView.Listener {
     private WebView webView;
     private View stylusHintBanner;
     private boolean enabled;
-    private Stroke.InputMode lastDrawMode = Stroke.InputMode.STYLUS_ONLY;
     private boolean hintShownThisSession;
     private final Runnable dismissHintRunnable = this::dismissStylusHint;
 
@@ -156,7 +155,7 @@ public final class StylusModeController implements StylusToolbarView.Listener {
     public void onToolSelected(Stroke.Tool tool) {
         canvasView.setCurrentTool(tool);
         if (canvasView.getInputMode() == Stroke.InputMode.PASS_THROUGH) {
-            canvasView.setInputMode(lastDrawMode);
+            canvasView.setInputMode(Stroke.InputMode.STYLUS_ONLY);
         }
         savePreferences();
         syncToolbar();
@@ -197,21 +196,12 @@ public final class StylusModeController implements StylusToolbarView.Listener {
 
     @Override
     public void onInputModeCycleClicked() {
-        Stroke.InputMode cur = canvasView.getInputMode();
-        Stroke.InputMode next;
-        String tip;
-        if (cur == Stroke.InputMode.STYLUS_ONLY) {
-            next = Stroke.InputMode.STYLUS_AND_TOUCH;
-            lastDrawMode = next;
-            tip = "笔+指模式：手写笔与手指均可书写";
-        } else if (cur == Stroke.InputMode.STYLUS_AND_TOUCH) {
-            next = Stroke.InputMode.PASS_THROUGH;
-            tip = "操控模式：手写笔与手指均可直接操作页面";
-        } else {
-            next = Stroke.InputMode.STYLUS_ONLY;
-            lastDrawMode = next;
-            tip = "仅笔模式：手写笔书写，手指滚动页面";
-        }
+        Stroke.InputMode next = canvasView.getInputMode() == Stroke.InputMode.STYLUS_ONLY
+                ? Stroke.InputMode.PASS_THROUGH
+                : Stroke.InputMode.STYLUS_ONLY;
+        String tip = next == Stroke.InputMode.PASS_THROUGH
+                ? "操控模式：手写笔与手指均可直接操作页面"
+                : "仅笔模式：手写笔书写，手指滚动页面";
         canvasView.setInputMode(next);
         savePreferences();
         syncToolbar();
@@ -269,9 +259,8 @@ public final class StylusModeController implements StylusToolbarView.Listener {
         if (modeName != null) {
             try { inputMode = Stroke.InputMode.valueOf(modeName); } catch (IllegalArgumentException ignored) { inputMode = Stroke.InputMode.STYLUS_ONLY; }
         } else {
-            inputMode = prefs.getBoolean(KEY_STYLUS_ONLY, true) ? Stroke.InputMode.STYLUS_ONLY : Stroke.InputMode.STYLUS_AND_TOUCH;
+            inputMode = Stroke.InputMode.STYLUS_ONLY;
         }
-        if (inputMode != Stroke.InputMode.PASS_THROUGH) { lastDrawMode = inputMode; }
         canvasView.setInputMode(inputMode);
 
         String bgName = prefs.getString(KEY_BACKGROUND, Stroke.CanvasBackground.TRANSPARENT.name());
