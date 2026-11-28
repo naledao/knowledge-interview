@@ -46,6 +46,7 @@ public final class StylusModeController implements StylusToolbarView.Listener {
     private static final String KEY_HIGHLIGHTER_COLOR = "highlighter_color";
     private static final String KEY_THICKNESS = "thickness_level";
     private static final String KEY_STYLUS_ONLY = "stylus_only";
+    private static final String KEY_INPUT_MODE = "input_mode";
     private static final String KEY_BACKGROUND = "background_mode";
     private static final String KEY_HINT_DISMISSED = "stylus_hint_dismissed";
     private static final long HINT_AUTO_DISMISS_MS = 5500L;
@@ -60,6 +61,7 @@ public final class StylusModeController implements StylusToolbarView.Listener {
     private WebView webView;
     private View stylusHintBanner;
     private boolean enabled;
+    private Stroke.InputMode lastDrawMode = Stroke.InputMode.STYLUS_ONLY;
     private boolean hintShownThisSession;
     private final Runnable dismissHintRunnable = this::dismissStylusHint;
 
@@ -77,6 +79,10 @@ public final class StylusModeController implements StylusToolbarView.Listener {
     public void attach(FrameLayout root, WebView webView) {
         this.rootContainer = root;
         this.webView = webView;
+        if (webView != null) {
+            canvasView.setWebScroll(webView.getScrollX(), webView.getScrollY());
+            webView.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> canvasView.setWebScroll(scrollX, scrollY));
+        }
         root.addView(canvasView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(toolbarView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
@@ -97,6 +103,9 @@ public final class StylusModeController implements StylusToolbarView.Listener {
         if (this.enabled == enable) return;
         this.enabled = enable;
         dismissStylusHint();
+        if (enable && webView != null) {
+            canvasView.setWebScroll(webView.getScrollX(), webView.getScrollY());
+        }
         canvasView.setStylusModeEnabled(enable);
         if (enable) {
             syncToolbar();
@@ -146,8 +155,8 @@ public final class StylusModeController implements StylusToolbarView.Listener {
     @Override
     public void onToolSelected(Stroke.Tool tool) {
         canvasView.setCurrentTool(tool);
-        if (tool != Stroke.Tool.ERASER && canvasView.isBrowsePassthrough()) {
-            canvasView.setBrowsePassthrough(false);
+        if (canvasView.getInputMode() == Stroke.InputMode.PASS_THROUGH) {
+            canvasView.setInputMode(lastDrawMode);
         }
         savePreferences();
         syncToolbar();
@@ -187,19 +196,26 @@ public final class StylusModeController implements StylusToolbarView.Listener {
     }
 
     @Override
-    public void onStylusOnlyToggled() {
-        boolean nextStylusOnly = !canvasView.isStylusOnly();
-        canvasView.setStylusOnly(nextStylusOnly);
+    public void onInputModeCycleClicked() {
+        Stroke.InputMode cur = canvasView.getInputMode();
+        Stroke.InputMode next;
+        String tip;
+        if (cur == Stroke.InputMode.STYLUS_ONLY) {
+            next = Stroke.InputMode.STYLUS_AND_TOUCH;
+            lastDrawMode = next;
+            tip = "笔+指模式：手写笔与手指均可书写";
+        } else if (cur == Stroke.InputMode.STYLUS_AND_TOUCH) {
+            next = Stroke.InputMode.PASS_THROUGH;
+            tip = "操控模式：手写笔与手指均可直接操作页面";
+        } else {
+            next = Stroke.InputMode.STYLUS_ONLY;
+            lastDrawMode = next;
+            tip = "仅笔模式：手写笔书写，手指滚动页面";
+        }
+        canvasView.setInputMode(next);
         savePreferences();
         syncToolbar();
-        Toast.makeText(activity, nextStylusOnly ? "仅手写笔绘制（手指可滚动页面）" : "笔与手指均可绘制", Toast.LENGTH_SHORT).show();
-    }
-
-    @Override
-    public void onBrowsePassthroughToggled() {
-        boolean nextBrowse = !canvasView.isBrowsePassthrough();
-        canvasView.setBrowsePassthrough(nextBrowse);
-        syncToolbar();
+        Toast.makeText(activity, tip, Toast.LENGTH_SHORT).show();
     }
 
     @Override
@@ -233,8 +249,7 @@ public final class StylusModeController implements StylusToolbarView.Listener {
                 canvasView.getActiveColor(),
                 canvasView.getThicknessLevel(),
                 canvasView.getBackgroundMode(),
-                canvasView.isStylusOnly(),
-                canvasView.isBrowsePassthrough(),
+                canvasView.getInputMode(),
                 canvasView.canUndo(),
                 canvasView.canRedo(),
                 canvasView.getStrokeCount()
@@ -249,7 +264,15 @@ public final class StylusModeController implements StylusToolbarView.Listener {
         canvasView.setPenColor(prefs.getInt(KEY_PEN_COLOR, StylusCanvasView.COLOR_INK));
         canvasView.setHighlighterColor(prefs.getInt(KEY_HIGHLIGHTER_COLOR, StylusCanvasView.COLOR_YELLOW));
         canvasView.setThicknessLevel(prefs.getInt(KEY_THICKNESS, 1));
-        canvasView.setStylusOnly(prefs.getBoolean(KEY_STYLUS_ONLY, true));
+        String modeName = prefs.getString(KEY_INPUT_MODE, null);
+        Stroke.InputMode inputMode;
+        if (modeName != null) {
+            try { inputMode = Stroke.InputMode.valueOf(modeName); } catch (IllegalArgumentException ignored) { inputMode = Stroke.InputMode.STYLUS_ONLY; }
+        } else {
+            inputMode = prefs.getBoolean(KEY_STYLUS_ONLY, true) ? Stroke.InputMode.STYLUS_ONLY : Stroke.InputMode.STYLUS_AND_TOUCH;
+        }
+        if (inputMode != Stroke.InputMode.PASS_THROUGH) { lastDrawMode = inputMode; }
+        canvasView.setInputMode(inputMode);
 
         String bgName = prefs.getString(KEY_BACKGROUND, Stroke.CanvasBackground.TRANSPARENT.name());
         Stroke.CanvasBackground bg = Stroke.CanvasBackground.TRANSPARENT;
@@ -263,7 +286,7 @@ public final class StylusModeController implements StylusToolbarView.Listener {
                 .putInt(KEY_PEN_COLOR, canvasView.getPenColor())
                 .putInt(KEY_HIGHLIGHTER_COLOR, canvasView.getHighlighterColor())
                 .putInt(KEY_THICKNESS, canvasView.getThicknessLevel())
-                .putBoolean(KEY_STYLUS_ONLY, canvasView.isStylusOnly())
+                .putString(KEY_INPUT_MODE, canvasView.getInputMode().name())
                 .putString(KEY_BACKGROUND, canvasView.getBackgroundMode().name())
                 .apply();
     }

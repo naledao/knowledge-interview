@@ -25,6 +25,12 @@ public final class Stroke {
         DOT_GRID
     }
 
+    public enum InputMode {
+        STYLUS_ONLY,
+        STYLUS_AND_TOUCH,
+        PASS_THROUGH
+    }
+
     public static final class SamplePoint {
         public final float x;
         public final float y;
@@ -77,6 +83,14 @@ public final class Stroke {
 
     public boolean isEmpty() {
         return points.isEmpty();
+    }
+
+    /** 判断笔画包围盒（含线宽余量）是否与当前可视视口相交，用于滚动时快速剔除不可见笔画。 */
+    public boolean intersectsViewport(float left, float top, float right, float bottom) {
+        if (points.isEmpty()) return false;
+        float pad = baseWidthPx * MAX_WIDTH_MULT + 4f;
+        return bounds.right + pad >= left && bounds.left - pad <= right
+                && bounds.bottom + pad >= top && bounds.top - pad <= bottom;
     }
 
     /**

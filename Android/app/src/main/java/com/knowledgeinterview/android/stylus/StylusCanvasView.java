@@ -18,10 +18,10 @@ import java.util.List;
 
 /**
  * 安卓平板手写笔核心画布视图：
- * - 支持仅手写笔模式（手指与手掌事件直接返回 false 透传底层 WebView）与笔+指模式；
- * - 自动识别笔尾橡皮（TOOL_TYPE_ERASER）与笔身侧键（BUTTON_STYLUS_PRIMARY）；
- * - 历史点采集 + 二阶贝塞尔平滑 + 轻压感笔锋 + 双缓冲离屏 Bitmap 缓存；
- * - 按笔画擦除、>=50 步撤销/重做（含清空可撤销）以及透明/护眼米白/点阵底板。
+ * - 透明批注层（TRANSPARENT）采用文档坐标系，随底层 WebView 实时同步滚动，圈画批注始终锚定在对应文字上；
+ * - 草稿白板层（PAPER/DOT_GRID）独立存储，不随网页滚动，适合跨题持续演算；
+ * - 支持仅笔 / 笔+指 / 操控三态输入模式，自动识别笔尾橡皮与笔身侧键；
+ * - 历史点采集 + 二阶贝塞尔平滑 + 轻压感笔锋 + 双缓冲离屏 Bitmap 缓存 + 50 步撤销/重做。
  */
 public final class StylusCanvasView extends View {
 
@@ -40,6 +40,7 @@ public final class StylusCanvasView extends View {
     private static final float[] PEN_WIDTHS_DP = new float[] { 2.0f, 3.5f, 6.0f };
     private static final float[] HIGHLIGHTER_WIDTHS_DP = new float[] { 12.0f, 18.0f, 26.0f };
     private static final int MAX_UNDO_STEPS = 50;
+    private static final long SCROLL_CACHE_SYNC_DELAY_MS = 120L;
 
     public interface OnCanvasStateChangedListener {
         void onCanvasStateChanged(boolean canUndo, boolean canRedo, int strokeCount);
@@ -83,6 +84,12 @@ public final class StylusCanvasView extends View {
         }
     }
 
+    private static final class CanvasLayer {
+        final List<Stroke> strokes = new ArrayList<>();
+        final Deque<CanvasAction> undoStack = new ArrayDeque<>();
+        final Deque<CanvasAction> redoStack = new ArrayDeque<>();
+    }
+
     private final float density;
     private final float eraserTolerancePx;
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
@@ -92,16 +99,21 @@ public final class StylusCanvasView extends View {
     private final RectF dirtyRect = new RectF();
     private final RectF unionDirtyRect = new RectF();
 
-    private final List<Stroke> strokes = new ArrayList<>();
-    private final Deque<CanvasAction> undoStack = new ArrayDeque<>();
-    private final Deque<CanvasAction> redoStack = new ArrayDeque<>();
+    private final CanvasLayer annotationLayer = new CanvasLayer();
+    private final CanvasLayer whiteboardLayer = new CanvasLayer();
 
     private Bitmap cacheBitmap;
     private Canvas cacheCanvas;
+    private boolean cacheSynced;
+    private int webScrollX;
+    private int webScrollY;
+    private final Runnable syncCacheRunnable = () -> {
+        rebuildCache();
+        invalidate();
+    };
 
     private boolean stylusModeEnabled;
-    private boolean stylusOnly = true;
-    private boolean browsePassthrough;
+    private Stroke.InputMode inputMode = Stroke.InputMode.STYLUS_ONLY;
     private Stroke.Tool currentTool = Stroke.Tool.PEN;
     private int penColor = COLOR_INK;
     private int highlighterColor = COLOR_YELLOW;
@@ -141,11 +153,29 @@ public final class StylusCanvasView extends View {
         notifyStateChanged();
     }
 
+    /** 同步底层 WebView 的实时滚动偏移，透明批注层随之 1:1 滚动。 */
+    public void setWebScroll(int scrollX, int scrollY) {
+        if (this.webScrollX == scrollX && this.webScrollY == scrollY) return;
+        this.webScrollX = scrollX;
+        this.webScrollY = scrollY;
+        if (backgroundMode == Stroke.CanvasBackground.TRANSPARENT) {
+            cacheSynced = false;
+            removeCallbacks(syncCacheRunnable);
+            if (stylusModeEnabled && !annotationLayer.strokes.isEmpty()) {
+                invalidate();
+                postDelayed(syncCacheRunnable, SCROLL_CACHE_SYNC_DELAY_MS);
+            }
+        }
+    }
+
     public void setStylusModeEnabled(boolean enabled) {
         if (this.stylusModeEnabled == enabled) return;
         this.stylusModeEnabled = enabled;
         cancelActiveGesture();
         setVisibility(enabled ? VISIBLE : GONE);
+        if (enabled) {
+            rebuildCache();
+        }
         invalidate();
     }
 
@@ -153,21 +183,18 @@ public final class StylusCanvasView extends View {
         return stylusModeEnabled;
     }
 
-    public void setStylusOnly(boolean stylusOnly) {
-        this.stylusOnly = stylusOnly;
-        if (stylusOnly) { this.browsePassthrough = false; }
+    public void setInputMode(Stroke.InputMode mode) {
+        Stroke.InputMode next = mode == null ? Stroke.InputMode.STYLUS_ONLY : mode;
+        if (this.inputMode == next) return;
+        this.inputMode = next;
+        if (next == Stroke.InputMode.PASS_THROUGH) {
+            cancelActiveGesture();
+            invalidate();
+        }
     }
 
-    public boolean isStylusOnly() {
-        return stylusOnly;
-    }
-
-    public void setBrowsePassthrough(boolean browsePassthrough) {
-        this.browsePassthrough = browsePassthrough;
-    }
-
-    public boolean isBrowsePassthrough() {
-        return browsePassthrough;
+    public Stroke.InputMode getInputMode() {
+        return inputMode;
     }
 
     public void setCurrentTool(Stroke.Tool tool) {
@@ -217,7 +244,14 @@ public final class StylusCanvasView extends View {
     public void setBackgroundMode(Stroke.CanvasBackground mode) {
         Stroke.CanvasBackground next = mode == null ? Stroke.CanvasBackground.TRANSPARENT : mode;
         if (this.backgroundMode == next) return;
+        boolean layerSwitched = (this.backgroundMode == Stroke.CanvasBackground.TRANSPARENT)
+                != (next == Stroke.CanvasBackground.TRANSPARENT);
         this.backgroundMode = next;
+        if (layerSwitched) {
+            cancelActiveGesture();
+            rebuildCache();
+            notifyStateChanged();
+        }
         invalidate();
     }
 
@@ -226,80 +260,84 @@ public final class StylusCanvasView extends View {
     }
 
     public boolean canUndo() {
-        return !undoStack.isEmpty();
+        return !activeLayer().undoStack.isEmpty();
     }
 
     public boolean canRedo() {
-        return !redoStack.isEmpty();
+        return !activeLayer().redoStack.isEmpty();
     }
 
     public int getStrokeCount() {
-        return strokes.size();
+        return activeLayer().strokes.size();
     }
 
     public void undo() {
-        if (undoStack.isEmpty()) return;
+        CanvasLayer layer = activeLayer();
+        if (layer.undoStack.isEmpty()) return;
         cancelActiveGesture();
-        CanvasAction action = undoStack.pop();
+        CanvasAction action = layer.undoStack.pop();
         switch (action.type) {
             case ADD_STROKE:
-                strokes.remove(action.addedStroke);
+                layer.strokes.remove(action.addedStroke);
                 break;
             case ERASE_STROKES:
                 List<IndexedStroke> sortedAsc = new ArrayList<>(action.erasedStrokes);
                 Collections.sort(sortedAsc, Comparator.comparingInt(item -> item.index));
                 for (IndexedStroke item : sortedAsc) {
-                    int targetIdx = Math.max(0, Math.min(item.index, strokes.size()));
-                    strokes.add(targetIdx, item.stroke);
+                    int targetIdx = Math.max(0, Math.min(item.index, layer.strokes.size()));
+                    layer.strokes.add(targetIdx, item.stroke);
                 }
                 break;
             case CLEAR_ALL:
-                strokes.clear();
-                strokes.addAll(action.clearedSnapshot);
+                layer.strokes.clear();
+                layer.strokes.addAll(action.clearedSnapshot);
                 break;
         }
-        redoStack.push(action);
+        layer.redoStack.push(action);
         rebuildCache();
         invalidate();
         notifyStateChanged();
     }
 
     public void redo() {
-        if (redoStack.isEmpty()) return;
+        CanvasLayer layer = activeLayer();
+        if (layer.redoStack.isEmpty()) return;
         cancelActiveGesture();
-        CanvasAction action = redoStack.pop();
+        CanvasAction action = layer.redoStack.pop();
         switch (action.type) {
             case ADD_STROKE:
-                strokes.add(action.addedStroke);
+                layer.strokes.add(action.addedStroke);
                 break;
             case ERASE_STROKES:
                 for (IndexedStroke item : action.erasedStrokes) {
-                    strokes.remove(item.stroke);
+                    layer.strokes.remove(item.stroke);
                 }
                 break;
             case CLEAR_ALL:
-                strokes.clear();
+                layer.strokes.clear();
                 break;
         }
-        undoStack.push(action);
+        layer.undoStack.push(action);
         rebuildCache();
         invalidate();
         notifyStateChanged();
     }
 
-    /** 一键清空当前画布，清空操作本身入撤销栈支持一键恢复。 */
+    /** 一键清空当前图层（透明批注层或白板层），清空操作本身入撤销栈支持一键恢复。 */
     public void clearAll() {
-        if (strokes.isEmpty()) return;
+        CanvasLayer layer = activeLayer();
+        if (layer.strokes.isEmpty()) return;
         cancelActiveGesture();
-        List<Stroke> snapshot = new ArrayList<>(strokes);
-        strokes.clear();
-        pushUndoAction(CanvasAction.clear(snapshot));
+        List<Stroke> snapshot = new ArrayList<>(layer.strokes);
+        layer.strokes.clear();
+        pushUndoAction(layer, CanvasAction.clear(snapshot));
         clearCacheBitmap();
+        cacheSynced = true;
         invalidate();
         notifyStateChanged();
     }
 
-    /** 导出当前画布（透明模式下自动合成底层 WebView 题面，白板模式下仅导出草稿）。 */
+    /** 导出当前可视画面（透明模式下合成底层 WebView 题面与对应滚动位置的批注，白板模式下仅导出草稿）。 */
     public Bitmap exportToBitmap(View underlyingView) {
         int w = getWidth();
         int h = getHeight();
@@ -314,22 +352,18 @@ public final class StylusCanvasView extends View {
         } else {
             drawCanvasBackground(c, w, h);
         }
-        if (cacheBitmap != null && !cacheBitmap.isRecycled()) {
-            c.drawBitmap(cacheBitmap, 0f, 0f, null);
-        } else {
-            for (Stroke s : strokes) {
-                s.draw(c, strokePaint);
-            }
-        }
+        drawVisibleStrokes(c, w, h);
         return out;
     }
 
     public void release() {
+        removeCallbacks(syncCacheRunnable);
         if (cacheBitmap != null && !cacheBitmap.isRecycled()) {
             cacheBitmap.recycle();
         }
         cacheBitmap = null;
         cacheCanvas = null;
+        cacheSynced = false;
     }
 
     @Override
@@ -348,18 +382,46 @@ public final class StylusCanvasView extends View {
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (!stylusModeEnabled) return;
-        drawCanvasBackground(canvas, getWidth(), getHeight());
-        if (cacheBitmap != null && !cacheBitmap.isRecycled()) {
+        int w = getWidth();
+        int h = getHeight();
+        drawCanvasBackground(canvas, w, h);
+        if (cacheSynced && cacheBitmap != null && !cacheBitmap.isRecycled()) {
             canvas.drawBitmap(cacheBitmap, 0f, 0f, null);
+        } else {
+            drawVisibleStrokes(canvas, w, h);
         }
         if (activeStroke != null) {
+            int ox = currentOffsetX();
+            int oy = currentOffsetY();
+            canvas.save();
+            canvas.translate(-ox, -oy);
             activeStroke.draw(canvas, strokePaint);
+            canvas.restore();
         }
         if (showEraserCursor) {
             float r = eraserTolerancePx;
             canvas.drawCircle(eraserCursorX, eraserCursorY, r, eraserFillPaint);
             canvas.drawCircle(eraserCursorX, eraserCursorY, r, eraserRingPaint);
         }
+    }
+
+    private void drawVisibleStrokes(Canvas canvas, int viewW, int viewH) {
+        CanvasLayer layer = activeLayer();
+        if (layer.strokes.isEmpty()) return;
+        int ox = currentOffsetX();
+        int oy = currentOffsetY();
+        float left = ox;
+        float top = oy;
+        float right = ox + viewW;
+        float bottom = oy + viewH;
+        canvas.save();
+        canvas.translate(-ox, -oy);
+        for (Stroke stroke : layer.strokes) {
+            if (stroke.intersectsViewport(left, top, right, bottom)) {
+                stroke.draw(canvas, strokePaint);
+            }
+        }
+        canvas.restore();
     }
 
     private void drawCanvasBackground(Canvas canvas, int w, int h) {
@@ -380,7 +442,7 @@ public final class StylusCanvasView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        if (!stylusModeEnabled) return false;
+        if (!stylusModeEnabled || inputMode == Stroke.InputMode.PASS_THROUGH) return false;
         int action = event.getActionMasked();
 
         if (action == MotionEvent.ACTION_DOWN) {
@@ -389,28 +451,35 @@ public final class StylusCanvasView extends View {
             boolean isHardwareEraser = toolType == MotionEvent.TOOL_TYPE_ERASER;
 
             if (!isStylus && !isHardwareEraser) {
-                // 仅手写笔模式或笔+指模式下的临时浏览状态：手指/手掌事件直接返回 false 透传底层 WebView
-                if (stylusOnly || browsePassthrough) {
+                if (inputMode == Stroke.InputMode.STYLUS_ONLY) {
                     return false;
                 }
+            }
+
+            // 开始书写/擦除前确保离屏缓存已对齐当前滚动位置
+            if (!cacheSynced) {
+                removeCallbacks(syncCacheRunnable);
+                rebuildCache();
             }
 
             activePointerId = event.getPointerId(0);
             boolean sideButtonEraser = isStylus && (event.getButtonState() & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0;
             Stroke.Tool effectiveTool = (isHardwareEraser || sideButtonEraser) ? Stroke.Tool.ERASER : currentTool;
 
-            float x = event.getX(0);
-            float y = event.getY(0);
+            float sx = event.getX(0);
+            float sy = event.getY(0);
+            float dx = sx + currentOffsetX();
+            float dy = sy + currentOffsetY();
             float p = event.getPressure(0);
 
             if (effectiveTool == Stroke.Tool.ERASER) {
                 activeEraserGesture = true;
                 activeStroke = null;
                 currentErasedBatch.clear();
-                eraserCursorX = x;
-                eraserCursorY = y;
+                eraserCursorX = sx;
+                eraserCursorY = sy;
                 showEraserCursor = true;
-                if (eraseAt(x, y)) {
+                if (eraseAt(dx, dy)) {
                     rebuildCache();
                 }
                 invalidate();
@@ -420,8 +489,8 @@ public final class StylusCanvasView extends View {
                 float widthPx = resolveStrokeWidthPx(effectiveTool);
                 int color = effectiveTool == Stroke.Tool.HIGHLIGHTER ? highlighterColor : penColor;
                 activeStroke = new Stroke(effectiveTool, color, widthPx);
-                activeStroke.addPoint(x, y, p, dirtyRect);
-                invalidateRect(dirtyRect);
+                activeStroke.addPoint(dx, dy, p, dirtyRect);
+                invalidateDocumentRect(dirtyRect);
             }
             return true;
         }
@@ -438,21 +507,24 @@ public final class StylusCanvasView extends View {
             return true;
         }
 
+        int ox = currentOffsetX();
+        int oy = currentOffsetY();
+
         switch (action) {
             case MotionEvent.ACTION_MOVE: {
                 int historySize = event.getHistorySize();
                 if (activeEraserGesture) {
                     boolean erasedAny = false;
                     for (int h = 0; h < historySize; h++) {
-                        float hx = event.getHistoricalX(pointerIndex, h);
-                        float hy = event.getHistoricalY(pointerIndex, h);
+                        float hx = event.getHistoricalX(pointerIndex, h) + ox;
+                        float hy = event.getHistoricalY(pointerIndex, h) + oy;
                         if (eraseAt(hx, hy)) erasedAny = true;
                     }
-                    float x = event.getX(pointerIndex);
-                    float y = event.getY(pointerIndex);
-                    eraserCursorX = x;
-                    eraserCursorY = y;
-                    if (eraseAt(x, y)) erasedAny = true;
+                    float sx = event.getX(pointerIndex);
+                    float sy = event.getY(pointerIndex);
+                    eraserCursorX = sx;
+                    eraserCursorY = sy;
+                    if (eraseAt(sx + ox, sy + oy)) erasedAny = true;
                     if (erasedAny) {
                         rebuildCache();
                     }
@@ -460,15 +532,15 @@ public final class StylusCanvasView extends View {
                 } else if (activeStroke != null) {
                     unionDirtyRect.setEmpty();
                     for (int h = 0; h < historySize; h++) {
-                        float hx = event.getHistoricalX(pointerIndex, h);
-                        float hy = event.getHistoricalY(pointerIndex, h);
+                        float hx = event.getHistoricalX(pointerIndex, h) + ox;
+                        float hy = event.getHistoricalY(pointerIndex, h) + oy;
                         float hp = event.getHistoricalPressure(pointerIndex, h);
                         activeStroke.addPoint(hx, hy, hp, dirtyRect);
                         unionDirtyRect.union(dirtyRect);
                     }
-                    activeStroke.addPoint(event.getX(pointerIndex), event.getY(pointerIndex), event.getPressure(pointerIndex), dirtyRect);
+                    activeStroke.addPoint(event.getX(pointerIndex) + ox, event.getY(pointerIndex) + oy, event.getPressure(pointerIndex), dirtyRect);
                     unionDirtyRect.union(dirtyRect);
-                    invalidateRect(unionDirtyRect);
+                    invalidateDocumentRect(unionDirtyRect);
                 }
                 return true;
             }
@@ -482,7 +554,7 @@ public final class StylusCanvasView extends View {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
                 if (action == MotionEvent.ACTION_UP && activeStroke != null) {
-                    activeStroke.addPoint(event.getX(pointerIndex), event.getY(pointerIndex), event.getPressure(pointerIndex), null);
+                    activeStroke.addPoint(event.getX(pointerIndex) + ox, event.getY(pointerIndex) + oy, event.getPressure(pointerIndex), null);
                 }
                 finishActiveGesture();
                 return true;
@@ -492,18 +564,31 @@ public final class StylusCanvasView extends View {
         }
     }
 
+    private CanvasLayer activeLayer() {
+        return backgroundMode == Stroke.CanvasBackground.TRANSPARENT ? annotationLayer : whiteboardLayer;
+    }
+
+    private int currentOffsetX() {
+        return backgroundMode == Stroke.CanvasBackground.TRANSPARENT ? webScrollX : 0;
+    }
+
+    private int currentOffsetY() {
+        return backgroundMode == Stroke.CanvasBackground.TRANSPARENT ? webScrollY : 0;
+    }
+
     private float resolveStrokeWidthPx(Stroke.Tool tool) {
         int idx = Math.max(0, Math.min(2, thicknessLevel));
         float dpWidth = (tool == Stroke.Tool.HIGHLIGHTER) ? HIGHLIGHTER_WIDTHS_DP[idx] : PEN_WIDTHS_DP[idx];
         return dpWidth * density;
     }
 
-    private boolean eraseAt(float x, float y) {
+    private boolean eraseAt(float docX, float docY) {
+        CanvasLayer layer = activeLayer();
         boolean removed = false;
-        for (int i = strokes.size() - 1; i >= 0; i--) {
-            Stroke candidate = strokes.get(i);
-            if (candidate.hitsPoint(x, y, eraserTolerancePx)) {
-                strokes.remove(i);
+        for (int i = layer.strokes.size() - 1; i >= 0; i--) {
+            Stroke candidate = layer.strokes.get(i);
+            if (candidate.hitsPoint(docX, docY, eraserTolerancePx)) {
+                layer.strokes.remove(i);
                 currentErasedBatch.add(new IndexedStroke(i, candidate));
                 removed = true;
             }
@@ -512,11 +597,12 @@ public final class StylusCanvasView extends View {
     }
 
     private void finishActiveGesture() {
+        CanvasLayer layer = activeLayer();
         if (activeEraserGesture) {
             showEraserCursor = false;
             activeEraserGesture = false;
             if (!currentErasedBatch.isEmpty()) {
-                pushUndoAction(CanvasAction.erase(new ArrayList<>(currentErasedBatch)));
+                pushUndoAction(layer, CanvasAction.erase(new ArrayList<>(currentErasedBatch)));
                 currentErasedBatch.clear();
                 notifyStateChanged();
             }
@@ -524,11 +610,16 @@ public final class StylusCanvasView extends View {
         } else if (activeStroke != null) {
             activeStroke.finish();
             if (!activeStroke.isEmpty()) {
-                strokes.add(activeStroke);
-                if (cacheCanvas != null) {
+                layer.strokes.add(activeStroke);
+                if (cacheCanvas != null && cacheSynced) {
+                    int ox = currentOffsetX();
+                    int oy = currentOffsetY();
+                    cacheCanvas.save();
+                    cacheCanvas.translate(-ox, -oy);
                     activeStroke.draw(cacheCanvas, strokePaint);
+                    cacheCanvas.restore();
                 }
-                pushUndoAction(CanvasAction.add(activeStroke));
+                pushUndoAction(layer, CanvasAction.add(activeStroke));
                 notifyStateChanged();
             }
             activeStroke = null;
@@ -545,12 +636,12 @@ public final class StylusCanvasView extends View {
         activePointerId = MotionEvent.INVALID_POINTER_ID;
     }
 
-    private void pushUndoAction(CanvasAction action) {
-        undoStack.push(action);
-        while (undoStack.size() > MAX_UNDO_STEPS) {
-            undoStack.removeLast();
+    private void pushUndoAction(CanvasLayer layer, CanvasAction action) {
+        layer.undoStack.push(action);
+        while (layer.undoStack.size() > MAX_UNDO_STEPS) {
+            layer.undoStack.removeLast();
         }
-        redoStack.clear();
+        layer.redoStack.clear();
     }
 
     private void clearCacheBitmap() {
@@ -560,25 +651,29 @@ public final class StylusCanvasView extends View {
     }
 
     private void rebuildCache() {
-        if (cacheCanvas == null) return;
-        clearCacheBitmap();
-        for (Stroke stroke : strokes) {
-            stroke.draw(cacheCanvas, strokePaint);
+        if (cacheCanvas == null) {
+            cacheSynced = false;
+            return;
         }
+        clearCacheBitmap();
+        drawVisibleStrokes(cacheCanvas, getWidth(), getHeight());
+        cacheSynced = true;
     }
 
-    private void invalidateRect(RectF rect) {
-        if (rect == null || rect.isEmpty()) {
+    private void invalidateDocumentRect(RectF docRect) {
+        if (docRect == null || docRect.isEmpty()) {
             invalidate();
             return;
         }
-        invalidate((int) Math.floor(rect.left), (int) Math.floor(rect.top),
-                (int) Math.ceil(rect.right), (int) Math.ceil(rect.bottom));
+        int ox = currentOffsetX();
+        int oy = currentOffsetY();
+        invalidate((int) Math.floor(docRect.left - ox), (int) Math.floor(docRect.top - oy),
+                (int) Math.ceil(docRect.right - ox), (int) Math.ceil(docRect.bottom - oy));
     }
 
     private void notifyStateChanged() {
         if (stateListener != null) {
-            stateListener.onCanvasStateChanged(canUndo(), canRedo(), strokes.size());
+            stateListener.onCanvasStateChanged(canUndo(), canRedo(), getStrokeCount());
         }
     }
 }

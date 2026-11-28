@@ -34,8 +34,7 @@ public final class StylusToolbarView extends FrameLayout {
         void onColorSelected(int color);
         void onThicknessSelected(int level);
         void onBackgroundCycleClicked();
-        void onStylusOnlyToggled();
-        void onBrowsePassthroughToggled();
+        void onInputModeCycleClicked();
         void onUndoClicked();
         void onRedoClicked();
         void onClearClicked();
@@ -69,7 +68,6 @@ public final class StylusToolbarView extends FrameLayout {
     private final ThicknessDotView[] thicknessDots = new ThicknessDotView[3];
     private final TextView bgChip;
     private final TextView inputModeChip;
-    private final TextView browseChip;
     private final IconButton undoBtn;
     private final IconButton redoBtn;
     private final IconButton clearBtn;
@@ -158,16 +156,11 @@ public final class StylusToolbarView extends FrameLayout {
         bgChip = createPillChip(context, "透明", "切换画布底板", () -> {
             if (listener != null) listener.onBackgroundCycleClicked();
         });
-        inputModeChip = createPillChip(context, "仅笔", "切换仅手写笔或笔指同绘", () -> {
-            if (listener != null) listener.onStylusOnlyToggled();
+        inputModeChip = createPillChip(context, "仅笔", "切换仅笔、笔+指或操控模式", () -> {
+            if (listener != null) listener.onInputModeCycleClicked();
         });
-        browseChip = createPillChip(context, "绘制中", "切换绘制或临时浏览滚动页面", () -> {
-            if (listener != null) listener.onBrowsePassthroughToggled();
-        });
-        browseChip.setVisibility(GONE);
         contentRow.addView(bgChip);
         contentRow.addView(inputModeChip);
-        contentRow.addView(browseChip);
         contentRow.addView(createDivider(context));
 
         undoBtn = createToolButton(context, IconType.UNDO, "撤销", () -> {
@@ -248,8 +241,7 @@ public final class StylusToolbarView extends FrameLayout {
             int activeColor,
             int thicknessLevel,
             Stroke.CanvasBackground bg,
-            boolean stylusOnly,
-            boolean browsePassthrough,
+            Stroke.InputMode inputMode,
             boolean canUndo,
             boolean canRedo,
             int strokeCount
@@ -276,15 +268,15 @@ public final class StylusToolbarView extends FrameLayout {
             styleChip(bgChip, true);
         }
 
-        inputModeChip.setText(stylusOnly ? "仅笔" : "笔+指");
-        styleChip(inputModeChip, stylusOnly);
-
-        if (stylusOnly) {
-            browseChip.setVisibility(GONE);
+        if (inputMode == Stroke.InputMode.STYLUS_ONLY) {
+            inputModeChip.setText("仅笔");
+            styleChip(inputModeChip, true);
+        } else if (inputMode == Stroke.InputMode.STYLUS_AND_TOUCH) {
+            inputModeChip.setText("笔+指");
+            styleChip(inputModeChip, false);
         } else {
-            browseChip.setVisibility(VISIBLE);
-            browseChip.setText(browsePassthrough ? "浏览中" : "绘制中");
-            styleChip(browseChip, browsePassthrough);
+            inputModeChip.setText("操控");
+            styleChipCustom(inputModeChip, 0xFFFEF3C7, 0xFFFDE68A, 0xFFB45309);
         }
 
         undoBtn.setEnabledState(canUndo);
@@ -492,12 +484,16 @@ public final class StylusToolbarView extends FrameLayout {
     }
 
     private void styleChip(TextView tv, boolean active) {
+        styleChipCustom(tv, active ? COLOR_ACTIVE_BG : 0xFFF8FAFC, active ? 0xFFBFDBFE : COLOR_BORDER, active ? COLOR_ACTIVE_FG : COLOR_ICON_DEFAULT);
+    }
+
+    private void styleChipCustom(TextView tv, int fillColor, int strokeColor, int textColor) {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(12));
-        bg.setColor(active ? COLOR_ACTIVE_BG : 0xFFF8FAFC);
-        bg.setStroke(dp(1), active ? 0xFFBFDBFE : COLOR_BORDER);
+        bg.setColor(fillColor);
+        bg.setStroke(dp(1), strokeColor);
         tv.setBackground(MotionHelper.ripple(COLOR_RIPPLE, bg));
-        tv.setTextColor(active ? COLOR_ACTIVE_FG : COLOR_ICON_DEFAULT);
+        tv.setTextColor(textColor);
     }
 
     private View createDivider(Context context) {
