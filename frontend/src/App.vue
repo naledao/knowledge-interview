@@ -5,7 +5,7 @@ import { routeNavigationDirection } from './router'
 import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS } from './utils/searchModeMemory'
 import SearchModeSelect from './components/SearchModeSelect.vue'
 import type { SearchMode } from './api/knowledge'
-import { BookOpenText, House, Compass, Search, KeyRound, Menu, X, RefreshCw, ServerCog, ChevronRight, Bot, PenTool } from '@lucide/vue'
+import { BookOpenText, House, Compass, Search, KeyRound, Menu, X, RefreshCw, ServerCog, ChevronRight, Bot, PenTool, ArrowDownToLine } from '@lucide/vue'
 
 /** 全站导航：PC 展示横向导航与快捷搜索，移动端使用可收起菜单。 */
 const route = useRoute()
@@ -118,7 +118,7 @@ onUnmounted(() => {
             <PenTool :size="19" aria-hidden="true" />
           </a>
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/update" class="native-server-link" aria-label="检查更新" title="检查更新" @click="closeMenu">
-            <RefreshCw :size="19" aria-hidden="true" />
+            <ArrowDownToLine :size="19" aria-hidden="true" />
           </a>
           <a v-if="isNativeAndroid" href="knowledgeinterview://settings/backend" class="native-server-link" aria-label="服务器设置" title="服务器设置" @click="closeMenu">
             <ServerCog :size="19" aria-hidden="true" />
