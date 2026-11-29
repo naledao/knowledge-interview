@@ -32,7 +32,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** AI 模块使用独立 WebView，与知识题库的本地资源及 API 拦截隔离。 */
+/** AI 模块使用独立 WebView，与个人知识库的本地资源及 API 拦截隔离。 */
 public class AiActivity extends Activity {
     private enum ConnectionState {
         LOADING, READY, ERROR
@@ -86,7 +86,7 @@ public class AiActivity extends Activity {
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         toolbar.setPadding(dp(4), 0, dp(4), 0);
-        toolbar.addView(action("‹ 题库", v -> returnToKnowledge()));
+        toolbar.addView(action("‹ 知识库", v -> returnToKnowledge()));
 
         LinearLayout titleGroup = new LinearLayout(this);
         titleGroup.setOrientation(LinearLayout.HORIZONTAL);
@@ -611,7 +611,7 @@ public class AiActivity extends Activity {
             if (enabled) {
                 int port = routePort;
                 if (port <= 0) {
-                    proxyError("内置代理启动失败，请返回题库检查代理设置后重试。");
+                    proxyError("内置代理启动失败，请返回知识库检查代理设置后重试。");
                     return;
                 }
                 androidx.webkit.ProxyConfig config = new androidx.webkit.ProxyConfig.Builder()
@@ -665,7 +665,7 @@ public class AiActivity extends Activity {
         });
     }
 
-    /** 将题库切换至前台，不结束 AI Activity，保留原 WebView 和会话。 */
+    /** 将知识库切换至前台，不结束 AI Activity，保留原 WebView 和会话。 */
     private void returnToKnowledge() {
         android.view.inputmethod.InputMethodManager keyboard = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         if (keyboard != null) keyboard.hideSoftInputFromWindow(webView.getWindowToken(), 0);

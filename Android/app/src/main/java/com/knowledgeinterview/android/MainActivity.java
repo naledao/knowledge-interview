@@ -406,7 +406,7 @@ public class MainActivity extends Activity {
         MotionHelper.animateDialogEnter(card);
     }
 
-    // 使用自定义浅色圆角卡片，与知识题库移动端的视觉风格保持一致。
+    // 使用自定义浅色圆角卡片，与个人知识库移动端的视觉风格保持一致。
     private void showBackendAddressDialog() {
         Dialog dialog = new Dialog(this);
         LinearLayout card = new LinearLayout(this);
@@ -435,7 +435,7 @@ public class MainActivity extends Activity {
         title.setTextColor(Color.rgb(15, 23, 42));
         heading.addView(title);
         TextView subtitle = new TextView(this);
-        subtitle.setText("配置知识题库的后端连接");
+        subtitle.setText("配置个人知识库的后端连接");
         subtitle.setTextSize(12);
         subtitle.setTextColor(Color.rgb(100, 116, 139));
         LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, -2);

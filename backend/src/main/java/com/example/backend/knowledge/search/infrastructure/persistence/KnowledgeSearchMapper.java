@@ -5,16 +5,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
-/**
- * 搜索 MyBatis Mapper。
- * <ul>
- *   <li>每个关键词都必须命中标题或正文（AND）；LIKE 模式由调用方转义，统一使用 '!' 作为转义符。</li>
- *   <li>表使用 utf8mb4_unicode_ci，LIKE / LOCATE 均不区分大小写。</li>
- *   <li>正文只返回 lead 关键词前 60 个字符起、共 600 个字符的窗口，避免传输整段 LONGTEXT 答案；
- *       正文为空或未命中 lead 时窗口从开头截取。</li>
- * </ul>
- * 注解值必须是编译期常量，因此每张表的片段单独声明。
- */
+/** 搜索 MyBatis Mapper。 */
 @Mapper
 public interface KnowledgeSearchMapper {
     String CATEGORY_BODY =
@@ -35,8 +26,13 @@ public interface KnowledgeSearchMapper {
             "SUBSTRING(q.answer_text, GREATEST(1, COALESCE(LOCATE(#{lead}, q.answer_text), 0) - 60), 600) AS body, "
             + "GREATEST(1, COALESCE(LOCATE(#{lead}, q.answer_text), 0) - 60) AS bodyOffset, "
             + "COALESCE(CHAR_LENGTH(q.answer_text), 0) AS bodyLength";
+    String QUESTION_META = ", q.entry_type AS entryType, q.summary AS summary, q.starred AS starred, q.pinned AS pinned";
     String QUESTION_MATCH = "<where><foreach collection='patterns' item='p'>"
-            + " AND (q.question_text LIKE #{p} ESCAPE '!' OR q.answer_text LIKE #{p} ESCAPE '!')</foreach></where>";
+            + " AND (q.question_text LIKE #{p} ESCAPE '!' OR q.summary LIKE #{p} ESCAPE '!' OR q.answer_text LIKE #{p} ESCAPE '!')</foreach>"
+            + "<if test='entryType != null'> AND q.entry_type = #{entryType}</if>"
+            + "<if test='starred != null'> AND q.starred = #{starred}</if>"
+            + "<if test='tag != null'> AND EXISTS (SELECT 1 FROM knowledge_entry_tag et JOIN knowledge_tag tg ON tg.id = et.tag_id WHERE et.entry_id = q.id AND tg.name = #{tag})</if>"
+            + "</where>";
 
     @Select("<script>SELECT c.id AS id, c.name AS title, " + CATEGORY_BODY + ", NULL AS breadcrumb"
             + " FROM knowledge_category c " + CATEGORY_MATCH
@@ -51,23 +47,35 @@ public interface KnowledgeSearchMapper {
                                           @Param("lead") String lead, @Param("limit") int limit);
 
     @Select("<script>SELECT q.id AS id, q.question_text AS title, " + QUESTION_BODY
-            + ", CONCAT_WS(' / ', c.name, t.title) AS breadcrumb"
+            + ", CONCAT_WS(' / ', c.name, t.title) AS breadcrumb" + QUESTION_META
             + " FROM knowledge_question q"
             + " JOIN knowledge_topic t ON t.id = q.topic_id"
-            + " JOIN knowledge_category c ON c.id = t.category_id " + QUESTION_MATCH
-            + " ORDER BY c.sort_order, c.id, t.sort_order, t.id, q.sort_order, q.id LIMIT #{limit}</script>")
+            + " JOIN knowledge_category c ON c.id = t.category_id "
+            + "<where><foreach collection='patterns' item='p'>"
+            + " AND (q.question_text LIKE #{p} ESCAPE '!' OR q.summary LIKE #{p} ESCAPE '!' OR q.answer_text LIKE #{p} ESCAPE '!')</foreach></where>"
+            + " ORDER BY c.sort_order, c.id, t.sort_order, t.id, q.pinned DESC, q.sort_order, q.id LIMIT #{limit}</script>")
     List<KnowledgeSearchRow> searchQuestions(@Param("patterns") List<String> patterns,
                                              @Param("lead") String lead, @Param("limit") int limit);
 
-    /**
-     * 根据主键 ID 精确查询问题候选记录，返回正文前 600 个字符用于生成摘要。
-     */
+    @Select("<script>SELECT q.id AS id, q.question_text AS title, " + QUESTION_BODY
+            + ", CONCAT_WS(' / ', c.name, t.title) AS breadcrumb" + QUESTION_META
+            + " FROM knowledge_question q"
+            + " JOIN knowledge_topic t ON t.id = q.topic_id"
+            + " JOIN knowledge_category c ON c.id = t.category_id " + QUESTION_MATCH
+            + " ORDER BY c.sort_order, c.id, t.sort_order, t.id, q.pinned DESC, q.sort_order, q.id LIMIT #{limit}</script>")
+    List<KnowledgeSearchRow> searchQuestionsFiltered(@Param("patterns") List<String> patterns,
+                                                     @Param("lead") String lead,
+                                                     @Param("entryType") String entryType,
+                                                     @Param("tag") String tag,
+                                                     @Param("starred") Boolean starred,
+                                                     @Param("limit") int limit);
+
     @Select("SELECT q.id AS id, q.question_text AS title, "
             + "SUBSTRING(q.answer_text, 1, 600) AS body, "
             + "1 AS bodyOffset, "
             + "COALESCE(CHAR_LENGTH(q.answer_text), 0) AS bodyLength, "
-            + "CONCAT_WS(' / ', c.name, t.title) AS breadcrumb "
-            + "FROM knowledge_question q "
+            + "CONCAT_WS(' / ', c.name, t.title) AS breadcrumb" + QUESTION_META
+            + " FROM knowledge_question q "
             + "JOIN knowledge_topic t ON t.id = q.topic_id "
             + "JOIN knowledge_category c ON c.id = t.category_id "
             + "WHERE q.id = #{id}")

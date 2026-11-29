@@ -9,7 +9,7 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 
-/** 面向 AI Agent 的问题操作工具，只负责数据操作，不负责知识提取或整理决策。 */
+/** 面向 AI Agent 的知识条目操作工具，只负责数据校验与 CRUD，不负责知识提取或整理决策。 */
 @Component
 public class KnowledgeQuestionTools {
     private final KnowledgeQuestionApplicationService service;
@@ -18,47 +18,61 @@ public class KnowledgeQuestionTools {
         this.service = service;
     }
 
-    /** 在指定题目下创建问题，可同时保存答案。 */
-    @McpTool(name = "create_knowledge_question", description = "在已有主题下创建具体知识问题；questionText保存提问，answerText保存浅色主题的 HTML/CSS/JS 参考答案；不得将问答塞入分类或主题描述，创建前检查重复问题")
-    public KnowledgeQuestion create(
-            @McpToolParam(description = "所属题目ID", required = true) long topicId,
-            @McpToolParam(description = "具体问题内容", required = true) String questionText,
-            @McpToolParam(description = "参考答案，完整 HTML 文档，采用浅色主题并内联 CSS 和必要的 JavaScript；不使用 Markdown 代码围栏，可选", required = false) String answerText,
-            @McpToolParam(description = "排序值，非负整数，默认0", required = false) Integer sortOrder) {
-        McpHtmlAnswerValidator.validate(answerText);
-        return service.create(topicId, questionText, answerText, sortOrder);
+    /** 兼容既有 Java 调用方的四参数创建重载（非 MCP 工具）。 */
+    public KnowledgeQuestion create(long topicId, String questionText, String answerText, Integer sortOrder) {
+        return create(topicId, questionText, answerText, sortOrder, null, null, null, null);
     }
 
-    /** 根据问题 ID 查询问题及其答案。 */
-    @McpTool(name = "get_knowledge_question", description = "根据问题ID获取问题及答案")
-    public KnowledgeQuestion get(@McpToolParam(description = "问题ID", required = true) long id) {
+    /** 兼容既有 Java 调用方的五参数更新重载（非 MCP 工具）。 */
+    public KnowledgeQuestion update(long id, Long topicId, String questionText, String answerText, Integer sortOrder) {
+        return update(id, topicId, questionText, answerText, sortOrder, null, null, null, null);
+    }
+
+    /** 在指定专题下创建知识条目，支持笔记、自测问答、实践指南与速查清单。 */
+    @McpTool(name = "create_knowledge_question", description = "在已有专题下创建知识条目；questionText保存标题或提问，answerText保存浅色主题的 HTML/CSS/JS 正文内容，可选传 entryType(note/qa/guide/cheatsheet)、summary、sourceUrl 和 tags；创建前先检查重复条目")
+    public KnowledgeQuestion create(
+            @McpToolParam(description = "所属专题ID", required = true) long topicId,
+            @McpToolParam(description = "条目标题或具体问题", required = true) String questionText,
+            @McpToolParam(description = "知识正文或解析，完整 HTML 文档，采用浅色主题并内联 CSS 和必要的 JavaScript；不使用 Markdown 代码围栏，可选", required = false) String answerText,
+            @McpToolParam(description = "排序值，非负整数，默认0", required = false) Integer sortOrder,
+            @McpToolParam(description = "条目类型：note(知识笔记，默认)、qa(自测问答)、guide(实践指南/踩坑)、cheatsheet(速查清单)，可选", required = false) String entryType,
+            @McpToolParam(description = "简短摘要，最多500字符，用于列表卡片与搜索预览，可选", required = false) String summary,
+            @McpToolParam(description = "知识来源链接（官方文档、博客或论文出处），可选", required = false) String sourceUrl,
+            @McpToolParam(description = "关联标签名称列表（如 ['高频', '速查']），缺失标签会自动创建，可选", required = false) List<String> tags) {
+        McpHtmlAnswerValidator.validate(answerText);
+        return service.create(topicId, questionText, answerText, entryType, summary, sourceUrl, tags, sortOrder);
+    }
+
+    @McpTool(name = "get_knowledge_question", description = "根据条目ID获取完整知识条目内容与元数据")
+    public KnowledgeQuestion get(@McpToolParam(description = "条目ID", required = true) long id) {
         return service.get(id);
     }
 
-    /** 列出全部问题，或按所属题目筛选。 */
-    @McpTool(name = "list_knowledge_questions", description = "分页查询，默认第一页6条、每页最多6条；返回total、pages和hasNext，按需查询后续页，避免一次读取全部数据；创建前检查已有内容")
+    @McpTool(name = "list_knowledge_questions", description = "分页查询知识条目，默认第一页6条、每页最多6条；支持按专题ID筛选，创建前可先检查已有内容")
     public PagedResult<KnowledgeQuestion> list(
-            @McpToolParam(description = "可选的主题ID，不提供则查询全部", required = false) Long topicId,
+            @McpToolParam(description = "可选的专题ID，不提供则查询全部", required = false) Long topicId,
             @McpToolParam(description = "页码，从1开始，默认1", required = false) Integer pageNum,
             @McpToolParam(description = "每页条数，默认6，最大6", required = false) Integer pageSize) {
         return service.list(topicId, PageRequest.of(pageNum, pageSize));
     }
 
-    /** 修改问题内容、所属题目、答案和排序值。 */
-    @McpTool(name = "update_knowledge_question", description = "更新已有问题，仅修改提供的字段；答案传空字符串可以清除")
+    @McpTool(name = "update_knowledge_question", description = "更新已有知识条目，仅修改提供的字段；正文/摘要/来源传空字符串可清除，tags 传空列表可清空标签")
     public KnowledgeQuestion update(
-            @McpToolParam(description = "需要更新的问题ID", required = true) long id,
-            @McpToolParam(description = "新的所属题目ID，可选", required = false) Long topicId,
-            @McpToolParam(description = "新的问题内容，可选", required = false) String questionText,
-            @McpToolParam(description = "新的参考答案，完整 HTML 文档（内联 CSS 与必要的 JavaScript），可选；空字符串表示清除答案", required = false) String answerText,
-            @McpToolParam(description = "新的排序值，可选", required = false) Integer sortOrder) {
+            @McpToolParam(description = "需要更新的条目ID", required = true) long id,
+            @McpToolParam(description = "新的所属专题ID，可选", required = false) Long topicId,
+            @McpToolParam(description = "新的条目标题或问题，可选", required = false) String questionText,
+            @McpToolParam(description = "新的知识正文，完整 HTML 文档（内联 CSS 与必要的 JavaScript），可选；空字符串表示清除正文", required = false) String answerText,
+            @McpToolParam(description = "新的排序值，可选", required = false) Integer sortOrder,
+            @McpToolParam(description = "新的条目类型：note、qa、guide、cheatsheet，可选", required = false) String entryType,
+            @McpToolParam(description = "新的简短摘要，可选；空字符串表示清除", required = false) String summary,
+            @McpToolParam(description = "新的来源链接，可选；空字符串表示清除", required = false) String sourceUrl,
+            @McpToolParam(description = "新的标签名称列表，可选；传空数组表示清空标签", required = false) List<String> tags) {
         McpHtmlAnswerValidator.validate(answerText);
-        return service.update(id, topicId, questionText, answerText, sortOrder);
+        return service.update(id, topicId, questionText, answerText, entryType, summary, sourceUrl, tags, null, null, sortOrder);
     }
 
-    /** 根据问题 ID 删除问题。 */
-    @McpTool(name = "delete_knowledge_question", description = "根据问题ID删除知识问题")
-    public boolean delete(@McpToolParam(description = "问题ID", required = true) long id) {
+    @McpTool(name = "delete_knowledge_question", description = "根据条目ID删除知识条目")
+    public boolean delete(@McpToolParam(description = "条目ID", required = true) long id) {
         return service.delete(id);
     }
 }

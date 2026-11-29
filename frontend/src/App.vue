@@ -14,7 +14,7 @@ const menuOpen = ref(false)
 const searchKeyword = ref('')
 /** 当前搜索模式（状态 A），与搜索页共用；顶部搜索框据此搜索并展示模式。 */
 const searchMode = rememberedSearchMode
-const searchPlaceholder = computed(() => (searchMode.value === 'exact' ? '输入问题 ID' : '搜索题库'))
+const searchPlaceholder = computed(() => (searchMode.value === 'exact' ? '输入条目 ID' : '搜索知识库'))
 /** 顶部搜索框的模式下拉选项；选择后写入共用的状态 A，搜索页会同步。 */
 const searchModeModel = computed<SearchMode>({
   get: () => searchMode.value,
@@ -38,7 +38,7 @@ function refreshPage() {
 const activeSection = computed(() => {
   if (route.name === 'home') return 'home'
   if (route.name === 'api-key') return 'settings'
-  if (['search', 'category-detail', 'topic-detail', 'question-detail'].includes(String(route.name))) return 'explore'
+  if (['search', 'category-detail', 'topic-detail', 'question-detail', 'entry-detail'].includes(String(route.name))) return 'explore'
   return ''
 })
 
@@ -88,11 +88,11 @@ onUnmounted(() => {
     <a class="skip-link" href="#main-content">跳转到主要内容</a>
     <header class="site-header">
       <div class="header-inner">
-        <RouterLink to="/" class="brand" aria-label="知识题库首页" @click="closeMenu">
+        <RouterLink to="/" class="brand" aria-label="个人知识库首页" @click="closeMenu">
           <span class="brand-mark" aria-hidden="true">
             <BookOpenText :size="23" :stroke-width="1.9" />
           </span>
-          <span class="brand-name">知识<span>题库</span></span>
+          <span class="brand-name">个人<span>知识库</span></span>
         </RouterLink>
 
         <nav class="desktop-nav" aria-label="主导航">

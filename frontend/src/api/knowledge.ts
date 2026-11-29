@@ -21,15 +21,43 @@ export interface KnowledgeTopic {
   updatedAt: string | null
 }
 
-/** 问题数据结构与后端 KnowledgeQuestion 领域模型保持一致。 */
+export type EntryType = 'note' | 'qa' | 'guide' | 'cheatsheet'
+
+export const ENTRY_TYPE_META: Record<EntryType, { label: string; short: string }> = {
+  note: { label: '知识笔记', short: '笔记' },
+  qa: { label: '自测问答', short: '问答' },
+  guide: { label: '实践指南', short: '指南' },
+  cheatsheet: { label: '速查清单', short: '速查' },
+}
+
+export function normalizeEntryType(value?: string | null): EntryType {
+  if (value === 'qa' || value === 'guide' || value === 'cheatsheet' || value === 'note') return value
+  return 'note'
+}
+
+/** 知识条目数据结构与后端 KnowledgeQuestion 领域模型保持一致。 */
 export interface KnowledgeQuestion {
   id: number
   topicId: number
   questionText: string
   answerText: string | null
+  entryType?: EntryType
+  summary?: string | null
+  sourceUrl?: string | null
+  starred?: boolean
+  pinned?: boolean
+  tags?: string[]
   sortOrder: number
   createdAt: string | null
   updatedAt: string | null
+}
+
+export interface KnowledgeTag {
+  id: number
+  name: string
+  color: string | null
+  entryCount: number
+  createdAt: string | null
 }
 
 const client = axios.create({ baseURL: '/api', timeout: 10000 })
@@ -87,6 +115,12 @@ export async function getTopic(id: number): Promise<KnowledgeTopic> {
   const { data } = await client.get<KnowledgeTopic>(`/topics/${id}`)
   return data
 }
+
+export async function getTags(): Promise<KnowledgeTag[]> {
+  const { data } = await client.get<KnowledgeTag[]>('/tags')
+  return data
+}
+
 export type SearchMode = 'keyword' | 'exact'
 export type SearchKind = 'category' | 'topic' | 'question'
 export type SearchType = SearchKind | 'all'
@@ -100,6 +134,11 @@ export interface SearchHit {
   breadcrumb: string
   answerMatch: boolean
   score: number
+  entryType?: EntryType | null
+  summary?: string | null
+  starred?: boolean
+  pinned?: boolean
+  tags?: string[]
 }
 
 /** 与后端 KnowledgeSearchResult 保持一致；page 为服务端修正后的实际页码。 */
@@ -121,6 +160,9 @@ export interface SearchParams {
   q: string
   mode?: SearchMode
   type?: SearchType
+  entryType?: EntryType
+  tag?: string
+  starred?: boolean
   page?: number
   size?: number
 }
@@ -144,11 +186,25 @@ export function errorDetail(error: unknown): string | undefined {
   return typeof detail === 'string' ? detail : undefined
 }
 
-/** 按主题分页获取问题列表，避免一次性传输所有参考答案。 */
-export async function getQuestions(topicId?: number, pageNum = 1): Promise<PageResult<KnowledgeQuestion>> {
-  const { data } = await client.get<PageResult<KnowledgeQuestion>>('/questions', {
-    params: { topicId, pageNum, pageSize: 6 },
-  })
+export interface QuestionListFilters {
+  entryType?: EntryType
+  tag?: string
+  starred?: boolean
+}
+
+/** 按专题及可选条件分页获取知识条目列表。 */
+export async function getQuestions(
+  topicId?: number,
+  pageNum = 1,
+  filters?: QuestionListFilters,
+  signal?: AbortSignal,
+): Promise<PageResult<KnowledgeQuestion>> {
+  const params: Record<string, unknown> = { pageNum, pageSize: 6 }
+  if (topicId !== undefined) params.topicId = topicId
+  if (filters?.entryType) params.entryType = filters.entryType
+  if (filters?.tag) params.tag = filters.tag
+  if (filters?.starred !== undefined) params.starred = filters.starred
+  const { data } = await client.get<PageResult<KnowledgeQuestion>>('/questions', { params, signal })
   return data
 }
 
@@ -156,7 +212,22 @@ export async function getQuestion(id: number): Promise<KnowledgeQuestion> {
   const { data } = await client.get<KnowledgeQuestion>(`/questions/${id}`)
   return data
 }
-/** 相邻题仅返回 ID 和标题，不加载完整答案。 */
+
+/** 轻量切换或设置星标收藏。 */
+export async function toggleQuestionStar(id: number, starred?: boolean): Promise<KnowledgeQuestion> {
+  const body = starred === undefined ? undefined : { starred }
+  const { data } = await client.patch<KnowledgeQuestion>(`/questions/${id}/star`, body)
+  return data
+}
+
+/** 轻量切换或设置专题置顶。 */
+export async function toggleQuestionPin(id: number, pinned?: boolean): Promise<KnowledgeQuestion> {
+  const body = pinned === undefined ? undefined : { pinned }
+  const { data } = await client.patch<KnowledgeQuestion>(`/questions/${id}/pin`, body)
+  return data
+}
+
+/** 相邻条目仅返回 ID 和标题，不加载完整正文。 */
 export interface QuestionLink {
   id: number
   questionText: string
@@ -172,12 +243,12 @@ export async function getQuestionNeighbors(id: number): Promise<QuestionNeighbor
   return data
 }
 
-/** 随机抽题结果：只含主键，前端据此跳转到问题详情页。 */
+/** 随手回顾结果：只含主键，前端据此跳转到条目详情页。 */
 export interface RandomQuestion {
   id: number
 }
 
-/** 随机抽取一道题；excludeId 用于避免连续抽到同一道，题库为空时后端返回 404。 */
+/** 随手回顾抽取一篇条目；excludeId 用于避免连续抽到同一篇，知识库为空时后端返回 404。 */
 export async function getRandomQuestion(excludeId?: number): Promise<RandomQuestion> {
   const { data } = await client.get<RandomQuestion>('/questions/random', { params: excludeId ? { excludeId } : undefined })
   return data

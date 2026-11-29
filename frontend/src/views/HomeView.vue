@@ -1,30 +1,42 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { getCategories, getTopics, type KnowledgeCategory, type KnowledgeTopic } from '../api/knowledge'
+import {
+  ENTRY_TYPE_META,
+  getCategories,
+  getQuestions,
+  getTags,
+  getTopics,
+  normalizeEntryType,
+  type KnowledgeCategory,
+  type KnowledgeQuestion,
+  type KnowledgeTag,
+  type KnowledgeTopic,
+  type SearchMode,
+} from '../api/knowledge'
 import { markdownToPlainText } from '../utils/plainText'
 import { readRememberedPage, rememberPage } from '../utils/pageMemory'
 import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS } from '../utils/searchModeMemory'
 import SearchModeSelect from '../components/SearchModeSelect.vue'
-import type { SearchMode } from '../api/knowledge'
 import ListPagination from '../components/ListPagination.vue'
-import { ArrowRight, ArrowUpRight, Clock3, Layers3, Search, Shuffle, Sparkles } from '@lucide/vue'
+import { ArrowRight, ArrowUpRight, Clock3, Layers3, Search, Shuffle, Sparkles, Star, Tag } from '@lucide/vue'
 import SmartIcon from '../components/SmartIcon.vue'
 import { useRandomQuestion } from '../composables/useRandomQuestion'
 
 const router = useRouter()
 const { loading: randomLoading, errorMessage: randomError, goRandom } = useRandomQuestion()
 const keyword = ref('')
-/** 首页搜索框的模式下拉：与顶部搜索框、搜索页共用同一份搜索模式（状态 A）。 */
 const searchModeModel = computed<SearchMode>({
   get: () => rememberedSearchMode.value,
   set: (value) => rememberSearchMode(value),
 })
-const searchPlaceholder = computed(() => (rememberedSearchMode.value === 'exact' ? '输入问题 ID（如 42）' : '搜索知识点、面试题'))
+const searchPlaceholder = computed(() => (rememberedSearchMode.value === 'exact' ? '输入条目 ID（如 42）' : '搜索知识库'))
 const loading = ref(true)
 const error = ref('')
 const categories = ref<KnowledgeCategory[]>([])
 const recentItems = ref<{ id: number; title: string; category: string }[]>([])
+const starredEntries = ref<KnowledgeQuestion[]>([])
+const hotTags = ref<KnowledgeTag[]>([])
 const categoryPage = ref(readRememberedPage('home:categories'))
 const categoryPages = ref(0)
 
@@ -33,12 +45,16 @@ function timestamp(value: string | null): number {
   return Number.isNaN(parsed) ? 0 : parsed
 }
 
-/** 首页只提供搜索、分类和最近主题三个主要入口。 */
 async function loadHome() {
   loading.value = true
   error.value = ''
   try {
-    const [categoryData, topicData] = await Promise.all([getCategories(categoryPage.value), getTopics()])
+    const [categoryData, topicData, starredData, tagData] = await Promise.all([
+      getCategories(categoryPage.value),
+      getTopics(),
+      getQuestions(undefined, 1, { starred: true }).catch(() => null),
+      getTags().catch(() => [] as KnowledgeTag[]),
+    ])
     categoryPages.value = categoryData.pages
     if (categoryPage.value > Math.max(1, categoryData.pages)) {
       categoryPage.value = Math.max(1, categoryData.pages)
@@ -58,9 +74,13 @@ async function loadHome() {
         title: topic.title,
         category: names.get(topic.categoryId) || '',
       }))
+    starredEntries.value = starredData?.items ?? []
+    hotTags.value = tagData.filter((item) => item.entryCount > 0).slice(0, 16)
   } catch (cause) {
     categories.value = []
     recentItems.value = []
+    starredEntries.value = []
+    hotTags.value = []
     error.value = '加载失败，请重试'
     console.error('首页数据加载失败', cause)
   } finally {
@@ -77,7 +97,6 @@ function changeCategoryPage(page: number) {
 
 function search() {
   const q = keyword.value.trim()
-  // 带上当前记住的搜索模式；关键词模式沿用省略 mode 的写法。
   const query: Record<string, string> = {}
   if (q) query.q = q
   if (rememberedSearchMode.value !== 'keyword') query.mode = rememberedSearchMode.value
@@ -90,26 +109,43 @@ onMounted(loadHome)
 <template>
   <div class="home-page">
     <section class="home-hero" aria-labelledby="home-title">
-      <p class="home-kicker"><Sparkles :size="15" aria-hidden="true" />知识题库 · 学习空间</p>
-      <h1 id="home-title">找到你要复习的知识点</h1>
-      <p class="home-subtitle">直接搜索，按分类浏览，或随机来一题。</p>
+      <p class="home-kicker"><Sparkles :size="15" aria-hidden="true" />个人知识库 · 知识空间</p>
+      <h1 id="home-title">探索与沉淀你的个人知识</h1>
+      <p class="home-subtitle">直接搜索，按领域浏览，或随手回顾一篇笔记。</p>
       <form class="home-search" role="search" @submit.prevent="search">
         <Search class="home-search-icon" :size="20" aria-hidden="true" />
         <SearchModeSelect v-model="searchModeModel" :options="SEARCH_MODE_OPTIONS" variant="home" />
-        <input v-model="keyword" type="search" :inputmode="rememberedSearchMode === 'exact' ? 'numeric' : 'search'" aria-label="搜索知识点" :placeholder="searchPlaceholder" autocomplete="off" />
+        <input v-model="keyword" type="search" :inputmode="rememberedSearchMode === 'exact' ? 'numeric' : 'search'" aria-label="搜索知识库" :placeholder="searchPlaceholder" autocomplete="off" />
         <button type="submit"><span><span class="home-search-verb">开始</span>搜索</span><ArrowRight class="home-search-arrow" :size="17" aria-hidden="true" /></button>
       </form>
       <div class="home-random">
         <button type="button" class="random-button" :disabled="randomLoading" @click="goRandom()">
-          <Shuffle :size="17" aria-hidden="true" />{{ randomLoading ? '抽取中…' : '随机一题' }}
+          <Shuffle :size="17" aria-hidden="true" />{{ randomLoading ? '加载中…' : '随手回顾' }}
         </button>
         <span v-if="randomError" class="random-error" role="alert">{{ randomError }}</span>
       </div>
     </section>
 
+    <section v-if="!loading && starredEntries.length" class="home-section starred-section" aria-labelledby="starred-heading">
+      <div class="home-section-heading">
+        <h2 id="starred-heading"><Star :size="21" aria-hidden="true" />星标收藏</h2>
+        <RouterLink :to="{ name: 'search', query: { starred: 'true' } }" class="section-link">查看全部 <ArrowRight :size="16" aria-hidden="true" /></RouterLink>
+      </div>
+      <div class="starred-grid">
+        <RouterLink v-for="(entry, index) in starredEntries" :key="entry.id" :to="`/entries/${entry.id}`" class="starred-card stagger-enter" :style="{ '--stagger-index': index }">
+          <div class="starred-card-top">
+            <span :class="['entry-type-badge', `type-${normalizeEntryType(entry.entryType)}`]">{{ ENTRY_TYPE_META[normalizeEntryType(entry.entryType)].short }}</span>
+            <ArrowUpRight class="starred-arrow" :size="16" aria-hidden="true" />
+          </div>
+          <h3>{{ entry.questionText }}</h3>
+          <p v-if="entry.summary" class="starred-summary">{{ entry.summary }}</p>
+        </RouterLink>
+      </div>
+    </section>
+
     <section class="home-section" aria-labelledby="category-heading">
       <div class="home-section-heading">
-        <h2 id="category-heading"><Layers3 :size="22" aria-hidden="true" />知识分类</h2>
+        <h2 id="category-heading"><Layers3 :size="22" aria-hidden="true" />知识领域</h2>
       </div>
       <div v-if="loading" class="category-grid" role="status" aria-label="加载分类中">
         <div v-for="n in 6" :key="n" class="skeleton-card category-skeleton" aria-hidden="true">
@@ -130,6 +166,19 @@ onMounted(loadHome)
       <ListPagination :page-num="categoryPage" :pages="categoryPages" :loading="loading" @change="changeCategoryPage" />
     </section>
 
+    <section v-if="!loading && hotTags.length" class="home-section tags-section" aria-labelledby="tags-heading">
+      <div class="home-section-heading">
+        <h2 id="tags-heading"><Tag :size="20" aria-hidden="true" />热门标签</h2>
+        <RouterLink to="/search" class="section-link">按标签筛选 <ArrowRight :size="16" aria-hidden="true" /></RouterLink>
+      </div>
+      <div class="tag-cloud">
+        <RouterLink v-for="item in hotTags" :key="item.id" :to="{ name: 'search', query: { tag: item.name } }" class="tag-pill">
+          <span># {{ item.name }}</span>
+          <span class="tag-count">{{ item.entryCount }}</span>
+        </RouterLink>
+      </div>
+    </section>
+
     <section class="home-section recent-section" aria-labelledby="recent-heading">
       <div class="home-section-heading">
         <h2 id="recent-heading"><Clock3 :size="22" aria-hidden="true" />最近更新</h2>
@@ -145,9 +194,10 @@ onMounted(loadHome)
       <p v-else-if="!recentItems.length" class="home-status">暂无内容</p>
       <div v-else class="recent-list">
         <RouterLink v-for="(item, index) in recentItems" :key="item.id" :to="`/topics/${item.id}`" class="recent-item stagger-enter" :style="{ '--stagger-index': index }">
-          <SmartIcon class="recent-item-icon" :text="item.title" :secondary-text="item.category" :size="18" /><span class="recent-title">{{ item.title }}</span>
+          <SmartIcon class="recent-icon" :text="item.title" :size="18" />
+          <span class="recent-title">{{ item.title }}</span>
           <span v-if="item.category" class="recent-category">{{ item.category }}</span>
-          <ArrowRight class="recent-arrow" :size="18" aria-hidden="true" />
+          <ArrowUpRight class="recent-arrow" :size="18" aria-hidden="true" />
         </RouterLink>
       </div>
     </section>
@@ -242,4 +292,22 @@ onMounted(loadHome)
   .category-card, .recent-arrow, .category-arrow { transition: none; }
   .category-card:hover, .category-card:active, .recent-item:active, .random-button:active, .home-search button:active { transform: none; }
 }
+.starred-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.starred-card { display: flex; flex-direction: column; gap: 8px; padding: 15px 16px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; text-decoration: none; color: #0f172a; transition: border-color .18s ease, transform .18s ease, box-shadow .18s ease; }
+.starred-card:hover { border-color: #93c5fd; transform: translateY(-2px); box-shadow: 0 10px 24px rgba(15, 23, 42, .06); }
+.starred-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.starred-arrow { color: #94a3b8; flex-shrink: 0; }
+.starred-card h3 { margin: 0; font-size: 15px; line-height: 1.45; font-weight: 700; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.starred-summary { margin: 0; font-size: 13px; line-height: 1.5; color: #64748b; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.entry-type-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+.entry-type-badge.type-note { background: #eff6ff; color: #1d4ed8; }
+.entry-type-badge.type-qa { background: #fef3c7; color: #b45309; }
+.entry-type-badge.type-guide { background: #ecfdf5; color: #047857; }
+.entry-type-badge.type-cheatsheet { background: #f3e8ff; color: #7e22ce; }
+.tag-cloud { display: flex; flex-wrap: wrap; gap: 8px; }
+.tag-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid #e2e8f0; border-radius: 999px; background: #fff; color: #334155; font-size: 13px; font-weight: 600; text-decoration: none; transition: border-color .16s ease, background .16s ease, color .16s ease; }
+.tag-pill:hover { border-color: #93c5fd; background: #eff6ff; color: #1d4ed8; }
+.tag-count { padding: 1px 6px; border-radius: 999px; background: #f1f5f9; color: #64748b; font-size: 11px; font-weight: 700; }
+@media (max-width: 900px) { .starred-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .starred-grid { grid-template-columns: 1fr; } }
 </style>

@@ -350,7 +350,7 @@ final class AppUpdater {
         if (apk == null || !apk.isFile()) return;
         if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
             new AlertDialog.Builder(activity).setTitle("需要安装权限")
-                    .setMessage("请允许面试知识库安装应用，返回后会继续打开系统安装界面。")
+                    .setMessage("请允许个人知识库安装应用，返回后会继续打开系统安装界面。")
                     .setNegativeButton("取消", (d, w) -> pendingInstall = null)
                     .setPositiveButton("前往授权", (d, w) -> {
                         Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,

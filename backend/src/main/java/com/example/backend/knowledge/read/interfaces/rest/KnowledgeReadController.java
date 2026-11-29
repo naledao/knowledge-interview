@@ -15,12 +15,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 网站只读接口：列表使用数据库分页，详情通过主键查询，避免全量加载。 */
+/** 网站知识接口：列表使用数据库分页，详情通过主键查询，并提供轻量星标与置顶开关。 */
 @RestController
 @RequestMapping("/api")
 public class KnowledgeReadController {
@@ -36,6 +38,9 @@ public class KnowledgeReadController {
         this.questions = questions;
     }
 
+    public record StarRequest(Boolean starred) { }
+    public record PinRequest(Boolean pinned) { }
+
     /** 分类列表：默认第一页6条，最多6条。 */
     @GetMapping("/categories")
     public PagedResult<KnowledgeCategory> listCategories(@RequestParam(required = false) Integer pageNum,
@@ -49,7 +54,7 @@ public class KnowledgeReadController {
         return categories.get(id);
     }
 
-    /** 可按分类筛选主题，保持分页与筛选同时在数据库执行。 */
+    /** 可按分类筛选专题，保持分页与筛选同时在数据库执行。 */
     @GetMapping("/topics")
     public PagedResult<KnowledgeTopic> listTopics(@RequestParam(required = false) Long categoryId,
                                                    @RequestParam(required = false) Integer pageNum,
@@ -57,47 +62,65 @@ public class KnowledgeReadController {
         return topics.list(categoryId, PageRequest.of(pageNum, pageSize));
     }
 
-    /** 通过主题 ID 查询单条数据。 */
+    /** 通过专题 ID 查询单条数据。 */
     @GetMapping("/topics/{id}")
     public KnowledgeTopic getTopic(@PathVariable long id) {
         return topics.get(id);
     }
 
-    /** 可按主题筛选问题，单页最多6条。 */
+    /** 可按专题、条目类型、标签与星标筛选知识条目，单页最多6条。 */
     @GetMapping("/questions")
     public PagedResult<KnowledgeQuestion> listQuestions(@RequestParam(required = false) Long topicId,
+                                                         @RequestParam(required = false) String entryType,
+                                                         @RequestParam(required = false) String tag,
+                                                         @RequestParam(required = false) Boolean starred,
                                                          @RequestParam(required = false) Integer pageNum,
                                                          @RequestParam(required = false) Integer pageSize) {
-        return questions.list(topicId, PageRequest.of(pageNum, pageSize));
+        if (entryType == null && tag == null && starred == null) {
+            return questions.list(topicId, PageRequest.of(pageNum, pageSize));
+        }
+        return questions.list(topicId, entryType, tag, starred, PageRequest.of(pageNum, pageSize));
     }
 
-    /** 问题详情按 ID 查询，避免下载全部 HTML 答案。 */
+    /** 条目详情按 ID 查询，避免下载全部 HTML 正文。 */
     @GetMapping("/questions/{id}")
     public KnowledgeQuestion getQuestion(@PathVariable long id) {
         return questions.get(id);
     }
 
-    /** 提供跨页的前后题导航信息。 */
+    /** 提供跨页的上一篇与下一篇导航信息。 */
     @GetMapping("/questions/{id}/neighbors")
     public QuestionNeighbors questionNeighbors(@PathVariable long id) {
         return questions.neighbors(id);
     }
 
-    /**
-     * 随机抽取一道题，返回其主键，前端据此跳转到详情页。
-     * excludeId 用于避免连续抽到同一道；固定路径 random 优先于 {id} 匹配。
-     */
+    /** 随手回顾：随机抽取一篇条目主键。 */
     @GetMapping("/questions/random")
     public RandomQuestion randomQuestion(@RequestParam(required = false) Long excludeId) {
         return questions.random(excludeId);
     }
-    /** 非法分页参数统一返回 HTTP 400。 */
+
+    /** 轻量切换或设置星标收藏（兼容 /api/questions/{id}/star 与 /api/knowledge/questions/{id}/star）。 */
+    @PatchMapping({"/questions/{id}/star", "/knowledge/questions/{id}/star"})
+    public KnowledgeQuestion toggleStar(@PathVariable long id,
+                                        @RequestBody(required = false) StarRequest body) {
+        return questions.toggleStar(id, body == null ? null : body.starred());
+    }
+
+    /** 轻量切换或设置专题置顶（兼容 /api/questions/{id}/pin 与 /api/knowledge/questions/{id}/pin）。 */
+    @PatchMapping({"/questions/{id}/pin", "/knowledge/questions/{id}/pin"})
+    public KnowledgeQuestion togglePin(@PathVariable long id,
+                                       @RequestBody(required = false) PinRequest body) {
+        return questions.togglePin(id, body == null ? null : body.pinned());
+    }
+
+    /** 非法参数统一返回 HTTP 400。 */
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail invalidArgument(IllegalArgumentException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
-    /** 不存在的分类、主题或问题返回 HTTP 404。 */
+    /** 不存在的分类、专题或条目返回 HTTP 404。 */
     @ExceptionHandler(NoSuchElementException.class)
     public ProblemDetail notFound(NoSuchElementException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());

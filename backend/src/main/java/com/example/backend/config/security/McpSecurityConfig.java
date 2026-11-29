@@ -11,11 +11,11 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
-/** MCP 访问安全配置：无状态 API Key 认证，默认拒绝其它未授权访问。 */
+/** MCP 与个人知识库接口安全配置：无状态 API Key 鉴权。 */
 @Configuration
 public class McpSecurityConfig {
     @Bean
-    public SecurityFilterChain mcpSecurityFilterChain(HttpSecurity http,
+    SecurityFilterChain mcpSecurityFilterChain(HttpSecurity http,
             @Value("${mcp.auth.api-key}") String apiKey) throws Exception {
         McpApiKeyAuthenticationFilter apiKeyFilter = new McpApiKeyAuthenticationFilter(apiKey);
         http.csrf(AbstractHttpConfigurer::disable)
@@ -25,8 +25,9 @@ public class McpSecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/mcp", "/mcp/**").hasRole("MCP_AGENT")
                         .requestMatchers(HttpMethod.GET, "/api/app-updates/latest", "/api/app-updates/download").hasRole("MCP_AGENT")
-                       .requestMatchers(HttpMethod.GET, "/api/categories", "/api/categories/**", "/api/topics", "/api/topics/**", "/api/questions", "/api/questions/**", "/api/search", "/api/search/hot-keywords").hasRole("MCP_AGENT")
-                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.ico", "/assets/**", "/categories/**", "/topics/**", "/questions/**", "/search", "/api-key").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/categories", "/api/categories/**", "/api/topics", "/api/topics/**", "/api/questions", "/api/questions/**", "/api/tags", "/api/search", "/api/search/hot-keywords").hasRole("MCP_AGENT")
+                        .requestMatchers(HttpMethod.PATCH, "/api/questions/*/star", "/api/questions/*/pin", "/api/knowledge/questions/*/star", "/api/knowledge/questions/*/pin").hasRole("MCP_AGENT")
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.ico", "/assets/**", "/categories/**", "/topics/**", "/questions/**", "/entries/**", "/search", "/api-key").permitAll()
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(
                         (request, response, exception) -> response.sendError(HttpStatus.UNAUTHORIZED.value())))

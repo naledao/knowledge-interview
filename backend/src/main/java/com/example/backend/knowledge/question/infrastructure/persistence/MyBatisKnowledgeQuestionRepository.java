@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Repository;
 
-/** 问题仓储的 MyBatis 实现，负责持久化对象与领域模型之间的转换。 */
+/** 知识条目领域仓储的 MyBatis 实现。 */
 @Repository
 public class MyBatisKnowledgeQuestionRepository implements KnowledgeQuestionRepository {
     private final KnowledgeQuestionMapper mapper;
@@ -25,10 +25,23 @@ public class MyBatisKnowledgeQuestionRepository implements KnowledgeQuestionRepo
     }
 
     @Override
-    /** 在 MyBatis 查询阶段执行 SQL 分页，避免先加载全量数据。 */
     public PagedResult<KnowledgeQuestion> findPage(Long topicId, PageRequest request) {
         PageInfo<KnowledgeQuestionRow> page = PageHelper.startPage(request.pageNum(), request.pageSize())
                 .doSelectPageInfo(() -> { if (topicId == null) mapper.findAll(); else mapper.findByTopicId(topicId); });
+        return toPagedResult(page);
+    }
+
+    @Override
+    public PagedResult<KnowledgeQuestion> findPage(Long topicId, String entryType, String tag, Boolean starred, PageRequest request) {
+        if (entryType == null && tag == null && starred == null) {
+            return findPage(topicId, request);
+        }
+        PageInfo<KnowledgeQuestionRow> page = PageHelper.startPage(request.pageNum(), request.pageSize())
+                .doSelectPageInfo(() -> mapper.findFiltered(topicId, entryType, tag, starred));
+        return toPagedResult(page);
+    }
+
+    private PagedResult<KnowledgeQuestion> toPagedResult(PageInfo<KnowledgeQuestionRow> page) {
         return new PagedResult<>(page.getPageNum(), page.getPageSize(), page.getTotal(),
                 page.getPages(), page.isHasNextPage(),
                 page.getList().stream().map(KnowledgeQuestionRow::toDomain).toList());
@@ -44,35 +57,52 @@ public class MyBatisKnowledgeQuestionRepository implements KnowledgeQuestionRepo
         return mapper.findByTopicId(topicId).stream().map(KnowledgeQuestionRow::toDomain).toList();
     }
 
-    /** 查询同一主题的上一题。 */
     @Override
     public Optional<KnowledgeQuestion> findPrevious(long topicId, int sortOrder, long id) {
-        return Optional.ofNullable(mapper.findPrevious(topicId, sortOrder, id)).map(KnowledgeQuestionRow::toDomain);
+        return findPrevious(topicId, false, sortOrder, id);
     }
 
-    /** 查询同一主题的下一题。 */
     @Override
     public Optional<KnowledgeQuestion> findNext(long topicId, int sortOrder, long id) {
-        return Optional.ofNullable(mapper.findNext(topicId, sortOrder, id)).map(KnowledgeQuestionRow::toDomain);
+        return findNext(topicId, false, sortOrder, id);
     }
-    /** 随机查询一道题的主键，excludeId 非空时排除该题。 */
+
+    @Override
+    public Optional<KnowledgeQuestion> findPrevious(long topicId, boolean pinned, int sortOrder, long id) {
+        return Optional.ofNullable(mapper.findPrevious(topicId, pinned, sortOrder, id)).map(KnowledgeQuestionRow::toDomain);
+    }
+
+    @Override
+    public Optional<KnowledgeQuestion> findNext(long topicId, boolean pinned, int sortOrder, long id) {
+        return Optional.ofNullable(mapper.findNext(topicId, pinned, sortOrder, id)).map(KnowledgeQuestionRow::toDomain);
+    }
+
     @Override
     public Optional<Long> findRandomId(Long excludeId) {
         return Optional.ofNullable(mapper.findRandomId(excludeId));
     }
 
-    /** 保存问题并返回生成的主键。 */
     @Override
     public long insert(KnowledgeQuestion question) {
         KnowledgeQuestionRow row = new KnowledgeQuestionRow(question);
         mapper.insert(row);
-        if (row.getId() == null) throw new IllegalStateException("创建问题后未获取到主键");
+        if (row.getId() == null) throw new IllegalStateException("创建条目后未获取到主键");
         return row.getId();
     }
 
     @Override
     public int update(KnowledgeQuestion question) {
         return mapper.update(new KnowledgeQuestionRow(question));
+    }
+
+    @Override
+    public int updateStarred(long id, boolean starred) {
+        return mapper.updateStarred(id, starred);
+    }
+
+    @Override
+    public int updatePinned(long id, boolean pinned) {
+        return mapper.updatePinned(id, pinned);
     }
 
     @Override

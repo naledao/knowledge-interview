@@ -2,125 +2,225 @@ package com.example.backend.knowledge.question.application;
 
 import com.example.backend.knowledge.question.application.dto.QuestionNeighbors;
 import com.example.backend.knowledge.question.application.dto.RandomQuestion;
+import com.example.backend.knowledge.question.domain.model.EntryType;
 import com.example.backend.knowledge.question.domain.model.KnowledgeQuestion;
 import com.example.backend.knowledge.question.domain.repository.KnowledgeQuestionRepository;
-import com.example.backend.knowledge.topic.domain.repository.KnowledgeTopicRepository;
 import com.example.backend.knowledge.shared.domain.model.PageRequest;
 import com.example.backend.knowledge.shared.domain.model.PagedResult;
+import com.example.backend.knowledge.tag.application.KnowledgeTagApplicationService;
+import com.example.backend.knowledge.tag.domain.repository.KnowledgeTagRepository;
+import com.example.backend.knowledge.topic.domain.repository.KnowledgeTopicRepository;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 问题应用服务：编排增删改查、题目关联校验及事务。 */
+/** 知识条目应用服务：编排增删改查、标签关联、星标置顶与事务。 */
 @Service
 public class KnowledgeQuestionApplicationService {
     private final KnowledgeQuestionRepository repository;
     private final KnowledgeTopicRepository topicRepository;
+    private final KnowledgeTagRepository tagRepository;
 
+    /** 兼容既有单元测试的二参数构造器。 */
     public KnowledgeQuestionApplicationService(KnowledgeQuestionRepository repository,
                                                KnowledgeTopicRepository topicRepository) {
-        this.repository = repository;
-        this.topicRepository = topicRepository;
+        this(repository, topicRepository, null);
     }
 
-    /** 创建问题，所属题目必须已存在，答案允许为空。 */
+    @Autowired
+    public KnowledgeQuestionApplicationService(KnowledgeQuestionRepository repository,
+                                               KnowledgeTopicRepository topicRepository,
+                                               KnowledgeTagRepository tagRepository) {
+        this.repository = repository;
+        this.topicRepository = topicRepository;
+        this.tagRepository = tagRepository;
+    }
+
+    /** 兼容旧调用方的创建方法。 */
     @Transactional
     public KnowledgeQuestion create(long topicId, String questionText, String answerText, Integer sortOrder) {
+        return create(topicId, questionText, answerText, null, null, null, null, sortOrder);
+    }
+
+    /** 创建知识条目，支持条目类型、摘要、来源链接与标签。 */
+    @Transactional
+    public KnowledgeQuestion create(long topicId, String questionText, String answerText,
+                                    String entryType, String summary, String sourceUrl,
+                                    List<String> tags, Integer sortOrder) {
+        List<String> normalizedTags = KnowledgeTagApplicationService.normalizeTagNames(tags);
         KnowledgeQuestion question = new KnowledgeQuestion(null, topicId, questionText, answerText,
+                entryType, summary, sourceUrl, false, false,
+                normalizedTags == null ? List.of() : normalizedTags,
                 sortOrder == null ? 0 : sortOrder, null, null);
         ensureTopicExists(question.topicId());
         try {
             long id = repository.insert(question);
+            if (tagRepository != null && normalizedTags != null && !normalizedTags.isEmpty()) {
+                tagRepository.replaceEntryTags(id, normalizedTags);
+            }
             return get(id);
         } catch (DataIntegrityViolationException ex) {
-            throw new IllegalArgumentException("问题保存失败，请检查所属题目和数据库约束", ex);
+            throw new IllegalArgumentException("条目保存失败，请检查所属专题和数据库约束", ex);
         }
     }
 
-    /** 根据 ID 查询问题，不存在时抛出异常。 */
+    /** 根据 ID 查询知识条目，不存在时抛出异常。 */
     @Transactional(readOnly = true)
     public KnowledgeQuestion get(long id) {
         checkId(id);
-        return repository.findById(id)
-                .orElseThrow(() -> new NoSuchElementException("问题不存在: " + id));
+        KnowledgeQuestion found = repository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("条目不存在: " + id));
+        return attachTags(found);
     }
 
-    /** 查询问题：指定题目时只返回该题目的问题，否则返回全部问题。 */
+    /** 分页查询知识条目（兼容旧签名）。 */
     @Transactional(readOnly = true)
     public PagedResult<KnowledgeQuestion> list(Long topicId, PageRequest request) {
-        if (topicId != null) ensureTopicExists(topicId);
-        return repository.findPage(topicId, request);
+        return list(topicId, null, null, null, request);
     }
 
-    /** 保留网站 REST 接口原有列表查询行为，MCP 工具只使用分页方法。 */
+    /** 按专题、条目类型、标签与星标组合分页查询知识条目。 */
+    @Transactional(readOnly = true)
+    public PagedResult<KnowledgeQuestion> list(Long topicId, String entryType, String tag,
+                                               Boolean starred, PageRequest request) {
+        if (topicId != null) ensureTopicExists(topicId);
+        String normalizedType = EntryType.normalizeNullable(entryType);
+        String normalizedTag = (tag == null || tag.isBlank()) ? null : tag.trim();
+        PagedResult<KnowledgeQuestion> page = repository.findPage(topicId, normalizedType, normalizedTag, starred, request);
+        return attachTags(page);
+    }
+
     @Transactional(readOnly = true)
     public List<KnowledgeQuestion> list(Long topicId) {
-        if (topicId == null) return repository.findAll(); ensureTopicExists(topicId); return repository.findByTopicId(topicId);
+        List<KnowledgeQuestion> items;
+        if (topicId == null) {
+            items = repository.findAll();
+        } else {
+            ensureTopicExists(topicId);
+            items = repository.findByTopicId(topicId);
+        }
+        return attachTags(items);
     }
 
-    /** 数据库定向查询上一题和下一题，避免读取整个题目列表及 HTML 答案。 */
+    /** 数据库定向查询同一专题内的上一篇和下一篇。 */
     @Transactional(readOnly = true)
     public QuestionNeighbors neighbors(long id) {
         KnowledgeQuestion current = get(id);
-        var previous = repository.findPrevious(current.topicId(), current.sortOrder(), id)
+        var previous = repository.findPrevious(current.topicId(), current.pinned(), current.sortOrder(), id)
                 .map(item -> new QuestionNeighbors.QuestionLink(item.id(), item.questionText())).orElse(null);
-        var next = repository.findNext(current.topicId(), current.sortOrder(), id)
+        var next = repository.findNext(current.topicId(), current.pinned(), current.sortOrder(), id)
                 .map(item -> new QuestionNeighbors.QuestionLink(item.id(), item.questionText())).orElse(null);
         return new QuestionNeighbors(previous, next);
     }
 
-    /**
-     * 随机抽取一道题，仅返回主键。
-     * excludeId 非空时优先排除该题，避免连续抽到同一道；题库只有这一题时仍返回它，题库为空时抛出异常。
-     */
+    /** 随机抽取一篇条目，仅返回主键。 */
     @Transactional(readOnly = true)
     public RandomQuestion random(Long excludeId) {
         return repository.findRandomId(excludeId)
                 .or(() -> repository.findRandomId(null))
                 .map(RandomQuestion::new)
-                .orElseThrow(() -> new NoSuchElementException("暂无题目"));
+                .orElseThrow(() -> new NoSuchElementException("暂无条目"));
     }
-    /** 更新问题；未提供的字段保留原值，答案传空字符串可清除。 */
+
+    /** 兼容旧调用方的更新方法。 */
     @Transactional
     public KnowledgeQuestion update(long id, Long topicId, String questionText,
                                     String answerText, Integer sortOrder) {
+        return update(id, topicId, questionText, answerText, null, null, null, null, null, null, sortOrder);
+    }
+
+    /** 更新知识条目；未提供的字段保留原值，正文/摘要/来源传空字符串可清除，tags 传空列表可清空。 */
+    @Transactional
+    public KnowledgeQuestion update(long id, Long topicId, String questionText, String answerText,
+                                    String entryType, String summary, String sourceUrl,
+                                    List<String> tags, Boolean starred, Boolean pinned, Integer sortOrder) {
         KnowledgeQuestion old = get(id);
+        List<String> normalizedTags = KnowledgeTagApplicationService.normalizeTagNames(tags);
         KnowledgeQuestion question = new KnowledgeQuestion(id,
                 topicId == null ? old.topicId() : topicId,
                 questionText == null ? old.questionText() : questionText,
                 answerText == null ? old.answerText() : answerText,
+                entryType == null ? old.entryType() : entryType,
+                summary == null ? old.summary() : summary,
+                sourceUrl == null ? old.sourceUrl() : sourceUrl,
+                starred == null ? old.starred() : starred,
+                pinned == null ? old.pinned() : pinned,
+                normalizedTags == null ? old.tags() : normalizedTags,
                 sortOrder == null ? old.sortOrder() : sortOrder,
                 old.createdAt(), old.updatedAt());
         ensureTopicExists(question.topicId());
         try {
             if (repository.update(question) == 0) {
-                throw new NoSuchElementException("问题不存在: " + id);
+                throw new NoSuchElementException("条目不存在: " + id);
+            }
+            if (tagRepository != null && normalizedTags != null) {
+                tagRepository.replaceEntryTags(id, normalizedTags);
             }
         } catch (DataIntegrityViolationException ex) {
-            throw new IllegalArgumentException("问题更新失败，请检查所属题目和数据库约束", ex);
+            throw new IllegalArgumentException("条目更新失败，请检查所属专题和数据库约束", ex);
         }
         return get(id);
     }
 
-    /** 根据 ID 删除问题。 */
+    /** 切换或设置星标收藏状态。 */
+    @Transactional
+    public KnowledgeQuestion toggleStar(long id, Boolean starred) {
+        KnowledgeQuestion current = get(id);
+        boolean nextState = starred == null ? !current.starred() : starred;
+        if (repository.updateStarred(id, nextState) == 0) {
+            throw new NoSuchElementException("条目不存在: " + id);
+        }
+        return get(id);
+    }
+
+    /** 切换或设置专题置顶状态。 */
+    @Transactional
+    public KnowledgeQuestion togglePin(long id, Boolean pinned) {
+        KnowledgeQuestion current = get(id);
+        boolean nextState = pinned == null ? !current.pinned() : pinned;
+        if (repository.updatePinned(id, nextState) == 0) {
+            throw new NoSuchElementException("条目不存在: " + id);
+        }
+        return get(id);
+    }
+
     @Transactional
     public boolean delete(long id) {
         get(id);
         return repository.deleteById(id) > 0;
     }
 
-    /** 验证所属题目存在，防止问题引用不存在的题目。 */
+    private KnowledgeQuestion attachTags(KnowledgeQuestion question) {
+        if (tagRepository == null || question.id() == null) return question;
+        return question.withTags(tagRepository.findTagNamesByEntryId(question.id()));
+    }
+
+    private List<KnowledgeQuestion> attachTags(List<KnowledgeQuestion> items) {
+        if (tagRepository == null || items.isEmpty()) return items;
+        List<Long> ids = items.stream().map(KnowledgeQuestion::id).filter(java.util.Objects::nonNull).toList();
+        if (ids.isEmpty()) return items;
+        Map<Long, List<String>> tagMap = tagRepository.findTagNamesByEntryIds(ids);
+        return items.stream().map(item -> item.withTags(tagMap.getOrDefault(item.id(), List.of()))).toList();
+    }
+
+    private PagedResult<KnowledgeQuestion> attachTags(PagedResult<KnowledgeQuestion> page) {
+        if (tagRepository == null || page.items().isEmpty()) return page;
+        return new PagedResult<>(page.pageNum(), page.pageSize(), page.total(), page.pages(), page.hasNext(),
+                attachTags(page.items()));
+    }
+
     private void ensureTopicExists(long topicId) {
-        if (topicId <= 0) throw new IllegalArgumentException("题目ID必须大于0");
+        if (topicId <= 0) throw new IllegalArgumentException("专题ID必须大于0");
         if (topicRepository.findById(topicId).isEmpty()) {
-            throw new NoSuchElementException("题目不存在: " + topicId);
+            throw new NoSuchElementException("专题不存在: " + topicId);
         }
     }
 
-    /** 验证问题主键合法。 */
     private void checkId(long id) {
-        if (id <= 0) throw new IllegalArgumentException("问题ID必须大于0");
+        if (id <= 0) throw new IllegalArgumentException("条目ID必须大于0");
     }
 }

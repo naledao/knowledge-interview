@@ -22,7 +22,7 @@ import yaml from 'highlight.js/lib/languages/yaml'
  * - html: false：内容中的原始 HTML 会被转义为文本，配合 markdown-it 默认的链接校验
  *   （拒绝 javascript: / vbscript: / file: 等协议），输出可安全用于 v-html，无需额外清洗。
  * - breaks: true：保留单个换行，兼容已有的纯文本答案。
- * - 只注册面试题中常见的语言，避免把 highlight.js 全量语言打进包里。
+ * - 只注册知识库中常见的语言，避免把 highlight.js 全量语言打进包里。
  */
 const languages = {
   bash, css, dockerfile, go, ini, java, javascript, json, kotlin, plaintext,

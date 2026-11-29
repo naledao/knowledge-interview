@@ -10,12 +10,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
-/** 验证 AI 关键词搜索工具的名称、默认分页、参数传递及分页上限。 */
+/** 验证 AI 关键词搜索工具的名称、默认分页、参数传递、多维过滤及分页上限。 */
 class KnowledgeSearchToolsTests {
     @Test
     void exposesExpectedMcpToolName() throws Exception {
         McpTool annotation = KnowledgeSearchTools.class
-                .getMethod("search", String.class, String.class, Integer.class, Integer.class)
+                .getMethod("search", String.class, String.class, Integer.class, Integer.class,
+                        String.class, String.class, Boolean.class)
                 .getAnnotation(McpTool.class);
         assertThat(annotation).isNotNull();
         assertThat(annotation.name()).isEqualTo("search_knowledge");
@@ -42,6 +43,18 @@ class KnowledgeSearchToolsTests {
 
         assertThat(tool.search("Vue", "question", 3, 4)).isSameAs(expected);
         verify(service).search("Vue", "question", 3, 4);
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test
+    void passesEntryTypeTagAndStarredFilters() {
+        KnowledgeSearchService service = mock(KnowledgeSearchService.class);
+        KnowledgeSearchTools tool = new KnowledgeSearchTools(service);
+        KnowledgeSearchResult expected = emptyResult(1, 6, "question");
+        when(service.search("Git", "keyword", "question", "cheatsheet", "速查", true, 1, 6)).thenReturn(expected);
+
+        assertThat(tool.search("Git", "question", 1, 6, "cheatsheet", "速查", true)).isSameAs(expected);
+        verify(service).search("Git", "keyword", "question", "cheatsheet", "速查", true, 1, 6);
         verifyNoMoreInteractions(service);
     }
 

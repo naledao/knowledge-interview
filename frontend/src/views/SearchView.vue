@@ -1,29 +1,45 @@
 <script setup lang="ts">
-import { Search, FolderOpen, Layers3, CircleHelp, SearchX, AlertCircle, ArrowUpRight } from '@lucide/vue'
+import { Search, FolderOpen, Layers3, BookOpenText, SearchX, AlertCircle, ArrowUpRight, Star, Tag, X } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter, type LocationQueryRaw } from 'vue-router'
 import { useCachedRoute } from '../router/useCachedRoute'
 import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS } from '../utils/searchModeMemory'
 import SearchModeSelect from '../components/SearchModeSelect.vue'
 import {
-  errorDetail, fetchHotKeywords, searchKnowledge,
-  type SearchHit, type SearchKind, type SearchMode, type SearchResponse, type SearchType,
+  ENTRY_TYPE_META,
+  errorDetail,
+  fetchHotKeywords,
+  getQuestions,
+  getTags,
+  normalizeEntryType,
+  searchKnowledge,
+  type EntryType,
+  type KnowledgeQuestion,
+  type KnowledgeTag,
+  type PageResult,
+  type SearchHit,
+  type SearchKind,
+  type SearchMode,
+  type SearchResponse,
+  type SearchType,
 } from '../api/knowledge'
 
 /**
- * 搜索页：匹配、相关度排序和分页均由后端 /api/search 完成，页面只请求当前页数据。
- * URL（q / mode / type / page）是搜索状态的唯一来源，支持前进后退、刷新和链接分享。
+ * 搜索页：支持关键词搜索、精确 ID 搜索、以及按条目类型 / 标签 / 星标组合筛选。
+ * 无关键词但选择了筛选条件时，直接按条件分页浏览知识条目。
  */
 const PAGE_SIZE = 8
 const MAX_KEYWORD_LENGTH = 100
 const MODES: SearchMode[] = ['keyword', 'exact']
 const TYPES: SearchType[] = ['all', 'category', 'topic', 'question']
-const typeLabels: Record<SearchType, string> = { all: '全部', category: '分类', topic: '主题', question: '问题' }
-const kindLabels: Record<SearchKind, string> = { category: '知识分类', topic: '学习主题', question: '面试问题' }
-const kindPaths: Record<SearchKind, string> = { category: '/categories', topic: '/topics', question: '/questions' }
+const ENTRY_TYPES: EntryType[] = ['note', 'qa', 'guide', 'cheatsheet']
+const typeLabels: Record<SearchType, string> = { all: '全部', category: '分类', topic: '专题', question: '条目' }
+const kindLabels: Record<SearchKind, string> = { category: '知识分类', topic: '知识专题', question: '知识条目' }
+const kindPaths: Record<SearchKind, string> = { category: '/categories', topic: '/topics', question: '/entries' }
 const HOT_KEYWORD_LIMIT = 5
-/** 热门搜索词由后端按搜索次数返回；未加载、加载失败或暂无数据时为空，此时不显示推荐区。 */
+
 const suggestions = ref<string[]>([])
+const allTags = ref<KnowledgeTag[]>([])
 
 const route = useCachedRoute()
 const router = useRouter()
@@ -31,14 +47,13 @@ const router = useRouter()
 function queryString(value: unknown): string {
   return typeof value === 'string' ? value : Array.isArray(value) && typeof value[0] === 'string' ? value[0] : ''
 }
+
 const keyword = computed(() => queryString(route.query.q).trim())
-/** URL 中显式携带的搜索模式；未携带时为 null。 */
 const urlMode = computed<SearchMode | null>(() => {
   const value = queryString(route.query.mode) as SearchMode
   return MODES.includes(value) ? value : null
 })
 const activeMode = computed<SearchMode>(() => urlMode.value ?? 'keyword')
-/** 搜索模式下拉：选择后只记住状态 A，URL 由下方 watch 同步，顶部搜索框的下拉走同一条路径。 */
 const modeModel = computed<SearchMode>({
   get: () => activeMode.value,
   set: (value) => rememberSearchMode(value),
@@ -47,6 +62,13 @@ const activeType = computed<SearchType>(() => {
   const value = queryString(route.query.type) as SearchType
   return TYPES.includes(value) ? value : 'all'
 })
+const activeEntryType = computed<EntryType | ''>(() => {
+  const value = queryString(route.query.entryType) as EntryType
+  return ENTRY_TYPES.includes(value) ? value : ''
+})
+const activeTag = computed(() => queryString(route.query.tag).trim())
+const activeStarred = computed(() => queryString(route.query.starred) === 'true')
+const hasFacetFilter = computed(() => Boolean(activeEntryType.value || activeTag.value || activeStarred.value))
 const page = computed(() => {
   const value = Number.parseInt(queryString(route.query.page), 10)
   return Number.isFinite(value) && value > 0 ? value : 1
@@ -56,13 +78,14 @@ const searchInput = ref('')
 const loading = ref(false)
 const errorMessage = ref('')
 const result = ref<SearchResponse | null>(null)
+const browseResult = ref<PageResult<KnowledgeQuestion> | null>(null)
 let controller: AbortController | null = null
 
-/** 新请求会取消上一次未完成的请求，避免快速切换时旧结果覆盖新结果。 */
 async function runSearch() {
   controller?.abort()
-  if (!keyword.value) {
+  if (!keyword.value && !hasFacetFilter.value) {
     result.value = null
+    browseResult.value = null
     errorMessage.value = ''
     loading.value = false
     return
@@ -72,17 +95,43 @@ async function runSearch() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const data = await searchKnowledge(
-      { q: keyword.value, mode: activeMode.value, type: activeType.value, page: page.value, size: PAGE_SIZE },
-      current.signal,
-    )
-    if (current.signal.aborted) return
-    result.value = data
-    // 页码越界时后端返回末页，同步修正 URL，保持地址栏与内容一致。
-    if (data.page !== page.value) void updateQuery({ page: data.page }, true)
+    if (keyword.value) {
+      browseResult.value = null
+      const data = await searchKnowledge(
+        {
+          q: keyword.value,
+          mode: activeMode.value,
+          type: activeType.value,
+          entryType: activeEntryType.value || undefined,
+          tag: activeTag.value || undefined,
+          starred: activeStarred.value ? true : undefined,
+          page: page.value,
+          size: PAGE_SIZE,
+        },
+        current.signal,
+      )
+      if (current.signal.aborted) return
+      result.value = data
+      if (data.page !== page.value) void updateQuery({ page: data.page }, true)
+    } else {
+      result.value = null
+      const data = await getQuestions(
+        undefined,
+        page.value,
+        {
+          entryType: activeEntryType.value || undefined,
+          tag: activeTag.value || undefined,
+          starred: activeStarred.value ? true : undefined,
+        },
+        current.signal,
+      )
+      if (current.signal.aborted) return
+      browseResult.value = data
+    }
   } catch (error) {
     if (current.signal.aborted) return
     result.value = null
+    browseResult.value = null
     errorMessage.value = errorDetail(error) ?? '搜索服务暂时不可用，请检查网络连接后重试。'
     console.error('搜索失败', error)
   } finally {
@@ -93,42 +142,42 @@ async function runSearch() {
   }
 }
 
-function updateQuery(patch: { q?: string; mode?: SearchMode; type?: SearchType; page?: number }, replace = false) {
-  const q = patch.q ?? keyword.value
+function updateQuery(
+  patch: { q?: string; mode?: SearchMode; type?: SearchType; entryType?: EntryType | ''; tag?: string; starred?: boolean; page?: number },
+  replace = false,
+) {
+  const q = patch.q !== undefined ? patch.q : keyword.value
   const mode = patch.mode ?? activeMode.value
   const type = patch.type ?? activeType.value
+  const entryType = patch.entryType !== undefined ? patch.entryType : activeEntryType.value
+  const tag = patch.tag !== undefined ? patch.tag : activeTag.value
+  const starred = patch.starred !== undefined ? patch.starred : activeStarred.value
   const nextPage = patch.page ?? page.value
   const query: LocationQueryRaw = {}
   if (q) query.q = q
   if (mode !== 'keyword') query.mode = mode
   if (q && mode === 'keyword' && type !== 'all') query.type = type
-  if (q && nextPage > 1) query.page = String(nextPage)
+  if (entryType) query.entryType = entryType
+  if (tag) query.tag = tag
+  if (starred) query.starred = 'true'
+  if ((q || entryType || tag || starred) && nextPage > 1) query.page = String(nextPage)
   const location = { name: 'search' as const, query }
   return replace ? router.replace(location) : router.push(location)
 }
 
 function submitSearch() {
   const q = searchInput.value.trim().slice(0, MAX_KEYWORD_LENGTH)
-  // 新关键词从全部类型第一页开始；同一关键词重复提交时强制刷新结果。
   if (q === keyword.value && activeType.value === 'all' && page.value === 1) void runSearch()
   else void updateQuery({ q, type: 'all', page: 1 })
 }
 
 function setMode(value: SearchMode) {
   if (value === activeMode.value) return
-  // 先记住用户选择的模式，顶部搜索框和刷新后都以此为准。
   rememberSearchMode(value)
   const trimmed = searchInput.value.trim().slice(0, MAX_KEYWORD_LENGTH)
-  const canCarryQuery = value === 'keyword'
-    ? trimmed.length > 0
-    : /^[1-9]\d*$/.test(trimmed)
+  const canCarryQuery = value === 'keyword' ? trimmed.length > 0 : /^[1-9]\d*$/.test(trimmed)
   if (!canCarryQuery) searchInput.value = ''
-  void updateQuery({
-    q: canCarryQuery ? trimmed : '',
-    mode: value,
-    type: 'all',
-    page: 1,
-  })
+  void updateQuery({ q: canCarryQuery ? trimmed : '', mode: value, type: 'all', page: 1 })
 }
 
 function searchSuggestion(value: string) {
@@ -140,24 +189,57 @@ function setType(value: SearchType) {
   if (value !== activeType.value) void updateQuery({ type: value, page: 1 })
 }
 
+function setEntryType(value: EntryType | '') {
+  const next = activeEntryType.value === value ? '' : value
+  void updateQuery({ entryType: next, page: 1 })
+}
+
+function setTag(value: string) {
+  const next = activeTag.value === value ? '' : value
+  void updateQuery({ tag: next, page: 1 })
+}
+
+function toggleStarredFilter() {
+  void updateQuery({ starred: !activeStarred.value, page: 1 })
+}
+
+function clearFacetFilters() {
+  void updateQuery({ entryType: '', tag: '', starred: false, page: 1 })
+}
+
 function goToPage(value: number) {
-  if (!result.value || value < 1 || value > result.value.totalPages || value === result.value.page) return
+  if (keyword.value) {
+    if (!result.value || value < 1 || value > result.value.totalPages || value === result.value.page) return
+  } else if (browseResult.value) {
+    if (value < 1 || value > browseResult.value.pages || value === browseResult.value.pageNum) return
+  } else {
+    return
+  }
   void updateQuery({ page: value })
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 const filters = computed(() => TYPES.map((value) => ({
-  value, label: typeLabels[value], count: result.value?.counts[value] ?? 0,
+  value,
+  label: typeLabels[value],
+  count: result.value?.counts[value] ?? 0,
 })))
-/** 首次加载或切换关键词/模式时显示整块加载态；翻页、切换筛选时保留旧列表并淡化，减少闪烁。 */
-const showSkeleton = computed(() => loading.value && (!result.value || result.value.keyword !== keyword.value || result.value.mode !== activeMode.value))
+
+const visibleTags = computed(() => {
+  const top = allTags.value.filter((item) => item.entryCount > 0).slice(0, 12)
+  if (activeTag.value && !top.some((item) => item.name === activeTag.value)) {
+    return [{ id: -1, name: activeTag.value, color: null, entryCount: 0, createdAt: null }, ...top]
+  }
+  return top
+})
+
+const showSkeleton = computed(() => loading.value && !result.value && !browseResult.value)
 const terms = computed(() => result.value?.terms ?? [])
 
 function hitPath(item: SearchHit) {
   return `${kindPaths[item.kind]}/${item.id}`
 }
 
-/** 使用文本插值而非 v-html 高亮，避免搜索内容引入 HTML 注入；高亮词以后端实际匹配的词为准。 */
 function highlighted(value: string): { text: string; hit: boolean }[] {
   if (!terms.value.length || !value) return [{ text: value, hit: false }]
   const lower = value.toLocaleLowerCase()
@@ -185,140 +267,143 @@ function highlighted(value: string): { text: string; hit: boolean }[] {
 }
 
 watch(keyword, (value) => { searchInput.value = value }, { immediate: true })
-/**
- * 同步搜索模式（状态 A）：
- * - URL 显式带模式或带关键词时，以 URL 为准并记住；
- * - 空白搜索页（如点击导航进入）且 URL 无模式时，恢复上次记住的精确搜索模式。
- */
 watch([keyword, urlMode], () => {
-  if (urlMode.value || keyword.value) {
+  if (urlMode.value || keyword.value || hasFacetFilter.value) {
     rememberSearchMode(activeMode.value)
     return
   }
   const saved = rememberedSearchMode.value
   if (saved !== 'keyword') void updateQuery({ mode: saved }, true)
 }, { immediate: true })
-/** URL 修正（如页码越界被后端改为末页）后，若已有结果与新状态一致则不重复请求。 */
-function resultMatchesRoute() {
-  const data = result.value
-  return !!data && !errorMessage.value && data.keyword === keyword.value.replace(/\s+/g, ' ')
-    && data.mode === activeMode.value && data.type === activeType.value && data.page === page.value
-}
-watch([keyword, activeMode, activeType, page], () => { if (!resultMatchesRoute()) void runSearch() }, { immediate: true })
-/**
- * 顶部搜索框或本页下拉切换了搜索模式（状态 A）时，同步搜索页 URL。
- * 仅当前激活的搜索页实例处理，避免安卓保活的休眠实例误触发跳转。
- */
+
+watch([keyword, activeMode, activeType, activeEntryType, activeTag, activeStarred, page], () => {
+  void runSearch()
+}, { immediate: true })
+
 watch(rememberedSearchMode, (value) => {
   if (router.currentRoute.value.fullPath !== route.fullPath) return
   if (value !== activeMode.value) setMode(value)
 })
-/** 加载热门搜索词；失败时只记录日志，推荐区保持隐藏，不打扰用户。 */
-async function loadHotKeywords() {
-  try {
-    suggestions.value = await fetchHotKeywords(HOT_KEYWORD_LIMIT)
-  } catch (error) {
-    console.warn('加载热门搜索词失败，不显示推荐词', error)
-  }
-}
-onMounted(() => { void loadHotKeywords() })
+
+onMounted(() => {
+  void fetchHotKeywords(HOT_KEYWORD_LIMIT).then((list) => { suggestions.value = list }).catch(() => {})
+  void getTags().then((list) => { allTags.value = list }).catch(() => {})
+})
+
 onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>
   <div class="search-page">
     <section class="search-hero" aria-labelledby="search-title">
-      <div class="search-hero-header">
-        <h1 id="search-title"><Search :size="29" aria-hidden="true" />搜索题库</h1>
+      <div class="hero-head">
+        <h1 id="search-title"><Search :size="29" aria-hidden="true" />搜索知识库</h1>
       </div>
-      <p>
-        <template v-if="activeMode === 'exact'">精确搜索目前仅支持按问题 ID 查找，输入正整数编号直接定位对应面试题。</template>
-        <template v-else>支持分类、主题、问题和答案模糊搜索；多个关键词用空格分隔。</template>
+      <p class="hero-hint">
+        <template v-if="activeMode === 'exact'">精确搜索目前仅支持按条目 ID 查找，输入正整数编号直接定位对应知识条目。</template>
+        <template v-else>支持空格分隔多个关键词（同时命中），也可结合条目类型、标签与星标组合筛选。</template>
       </p>
       <form class="search-form" role="search" @submit.prevent="submitSearch">
-        <Search class="search-symbol" :size="24" aria-hidden="true" />
+        <Search class="input-icon" :size="20" aria-hidden="true" />
         <SearchModeSelect v-model="modeModel" :options="SEARCH_MODE_OPTIONS" variant="form" />
         <input
           v-model="searchInput"
           type="search"
           :inputmode="activeMode === 'exact' ? 'numeric' : 'search'"
-          :aria-label="activeMode === 'exact' ? '输入精确搜索的问题 ID' : '搜索知识内容'"
-          :placeholder="activeMode === 'exact' ? '输入问题 ID（如 42）' : '输入知识点、面试题关键词'"
-          autocomplete="off"
           :maxlength="MAX_KEYWORD_LENGTH"
+          aria-label="搜索知识库"
+          :placeholder="activeMode === 'exact' ? '输入条目 ID（如 42）' : '输入知识库关键词'"
+          autocomplete="off"
         />
-        <button type="submit" :disabled="loading && searchInput.trim() === keyword">
-          {{ activeMode === 'exact' ? '精确查找' : '搜索' }}
-        </button>
+        <button type="submit">搜索</button>
       </form>
+
       <div v-if="activeMode === 'keyword' && suggestions.length" class="suggestions">
-        <span>试试</span>
-        <button v-for="suggestion in suggestions" :key="suggestion" type="button" @click="searchSuggestion(suggestion)">
-          {{ suggestion }}
-        </button>
+        <span class="suggestions-label">热门搜索</span>
+        <button v-for="item in suggestions" :key="item" type="button" class="suggestion-chip" @click="searchSuggestion(item)">{{ item }}</button>
+      </div>
+
+      <div class="facet-bar" aria-label="知识条目多维筛选">
+        <div class="facet-group">
+          <button type="button" class="facet-chip" :class="{ 'is-active': !activeEntryType }" @click="setEntryType('')">全部类型</button>
+          <button
+            v-for="et in ENTRY_TYPES"
+            :key="et"
+            type="button"
+            class="facet-chip"
+            :class="{ 'is-active': activeEntryType === et }"
+            @click="setEntryType(et)"
+          >{{ ENTRY_TYPE_META[et].label }}</button>
+          <button type="button" class="facet-chip facet-star" :class="{ 'is-active': activeStarred }" @click="toggleStarredFilter">
+            <Star :size="13" :fill="activeStarred ? 'currentColor' : 'none'" aria-hidden="true" />仅看星标
+          </button>
+          <button v-if="hasFacetFilter" type="button" class="facet-clear" @click="clearFacetFilters">
+            <X :size="13" aria-hidden="true" />清空筛选
+          </button>
+        </div>
+        <div v-if="visibleTags.length" class="facet-tags">
+          <span class="facet-tag-label"><Tag :size="13" aria-hidden="true" />标签</span>
+          <button
+            v-for="item in visibleTags"
+            :key="item.name"
+            type="button"
+            class="facet-tag-chip"
+            :class="{ 'is-active': activeTag === item.name }"
+            @click="setTag(item.name)"
+          ># {{ item.name }}<span v-if="item.entryCount > 0" class="facet-tag-count">{{ item.entryCount }}</span></button>
+        </div>
       </div>
     </section>
 
-    <section v-if="keyword" class="search-content" aria-labelledby="results-title">
-      <div class="result-heading">
-        <div>
-          <h2 id="results-title"><Layers3 :size="22" aria-hidden="true" />搜索结果</h2>
-          <p aria-live="polite">
-            <template v-if="showSkeleton">正在检索知识库...</template>
-            <template v-else-if="errorMessage">暂时无法获取结果</template>
-            <template v-else-if="result">
-              <template v-if="activeMode === 'exact'">问题 ID #{{ keyword }} · <strong>{{ result.counts.all }}</strong> 条</template>
-              <template v-else>“{{ keyword }}” · <strong>{{ result.counts.all }}</strong> 条</template>
-              <span v-if="result.truncated" class="truncated-note">（结果较多，建议缩小范围）</span>
-            </template>
-          </p>
-        </div>
+    <section class="results-section" aria-live="polite">
+      <div v-if="!keyword && !hasFacetFilter" class="state-card">
+        <div class="state-icon" aria-hidden="true"><Search :size="32" /></div>
+        <h2>开始探索知识库</h2>
+        <p>输入关键词检索分类、专题与条目正文，或直接点击上方类型、星标与标签快速浏览。</p>
       </div>
 
-      <div v-if="showSkeleton" class="result-list" role="status" aria-label="正在搜索">
+      <div v-else-if="showSkeleton" class="skeleton-list" role="status" aria-label="加载搜索结果中">
         <div v-for="n in 4" :key="n" class="skeleton-card" aria-hidden="true">
-          <div class="skeleton-line-pill skeleton-shimmer" style="width: 72px; height: 20px; margin-bottom: 10px"></div>
-          <div class="skeleton-line skeleton-line-lg skeleton-shimmer" style="width: 66%"></div>
+          <div class="skeleton-line skeleton-line-lg skeleton-shimmer" style="width: 58%"></div>
           <div class="skeleton-line skeleton-shimmer" style="width: 92%"></div>
+          <div class="skeleton-line skeleton-shimmer" style="width: 72%"></div>
         </div>
       </div>
 
-      <div v-else-if="errorMessage" class="message-panel" role="alert">
-        <div class="message-icon error-icon" aria-hidden="true"><AlertCircle :size="30" /></div>
-        <h3>搜索失败</h3>
+      <div v-else-if="errorMessage" class="state-card" role="alert">
+        <div class="state-icon is-error" aria-hidden="true"><AlertCircle :size="32" /></div>
+        <h2>查询失败</h2>
         <p>{{ errorMessage }}</p>
-        <button class="outline-button" type="button" @click="runSearch">重新搜索</button>
+        <button type="button" class="retry-button" @click="runSearch">重试</button>
       </div>
 
-      <template v-else-if="result">
-        <div v-if="activeMode === 'keyword'" class="filter-bar" role="group" aria-label="筛选搜索结果">
-          <button
-            v-for="filter in filters"
-            :key="filter.value"
-            type="button"
-            :class="['filter-button', { active: activeType === filter.value }]"
-            :aria-pressed="activeType === filter.value"
-            @click="setType(filter.value)"
-          >
-            {{ filter.label }} <span>{{ filter.count }}</span>
-          </button>
+      <template v-else-if="keyword && result">
+        <div class="results-toolbar">
+          <p class="results-summary">
+            共找到 <strong>{{ result.total }}</strong> 条匹配结果
+            <span v-if="result.truncated" class="truncated-tip">（部分类型命中较多，已优先展示高相关条目）</span>
+          </p>
+          <div v-if="activeMode === 'keyword' && !hasFacetFilter" class="type-filters" role="tablist" aria-label="按范围筛选">
+            <button
+              v-for="item in filters"
+              :key="item.value"
+              type="button"
+              role="tab"
+              :aria-selected="activeType === item.value"
+              :class="['filter-tab', { 'is-active': activeType === item.value }]"
+              @click="setType(item.value)"
+            >{{ item.label }}<span>{{ item.count }}</span></button>
+          </div>
         </div>
 
-        <div v-if="!result.items.length" class="message-panel">
-          <div class="message-icon" aria-hidden="true"><SearchX :size="30" /></div>
-          <template v-if="activeMode === 'exact'">
-            <h3>未找到对应问题</h3>
-            <p>请确认问题 ID 是否存在，或切换回关键词搜索。</p>
-          </template>
-          <template v-else>
-            <h3>{{ result.counts.all ? '该类型下暂无匹配内容' : '没有找到相关内容' }}</h3>
-            <p>试试其他关键词。</p>
-            <button v-if="result.counts.all" class="outline-button" type="button" @click="setType('all')">查看全部结果</button>
-          </template>
+        <div v-if="!result.items.length" class="state-card">
+          <div class="state-icon" aria-hidden="true"><SearchX :size="32" /></div>
+          <h2>没有找到匹配内容</h2>
+          <p>可以尝试缩短关键词，或调整条目类型与标签筛选条件。</p>
         </div>
 
         <template v-else>
-          <div :class="['result-list', { refreshing: loading }]" :aria-busy="loading">
+          <div class="result-list" :class="{ 'is-loading': loading }">
             <RouterLink
               v-for="(item, index) in result.items"
               :key="`${item.kind}-${item.id}`"
@@ -327,21 +412,31 @@ onBeforeUnmount(() => controller?.abort())
               :style="{ '--stagger-index': index }"
             >
               <div class="result-topline">
-                <span :class="['kind-tag', `kind-${item.kind}`]"><FolderOpen v-if="item.kind === 'category'" :size="13" /><Layers3 v-else-if="item.kind === 'topic'" :size="13" /><CircleHelp v-else :size="13" />{{ kindLabels[item.kind] }}</span>
+                <span :class="['kind-tag', `kind-${item.kind}`]">
+                  <FolderOpen v-if="item.kind === 'category'" :size="13" />
+                  <Layers3 v-else-if="item.kind === 'topic'" :size="13" />
+                  <BookOpenText v-else :size="13" />
+                  {{ item.kind === 'question' && item.entryType ? ENTRY_TYPE_META[normalizeEntryType(item.entryType)].short : kindLabels[item.kind] }}
+                </span>
                 <span v-if="item.kind === 'question'" class="question-id-tag">#{{ item.id }}</span>
-                <span class="result-breadcrumb">{{ item.breadcrumb }}</span><ArrowUpRight class="result-open-icon" :size="17" aria-hidden="true" />
+                <span v-if="item.starred" class="hit-star-tag"><Star :size="11" fill="currentColor" aria-hidden="true" />星标</span>
+                <span class="result-breadcrumb">{{ item.breadcrumb }}</span>
+                <ArrowUpRight class="result-open-icon" :size="17" aria-hidden="true" />
               </div>
               <h3>
-                <template v-for="(segment, index) in highlighted(item.title)" :key="index">
+                <template v-for="(segment, sIdx) in highlighted(item.title)" :key="sIdx">
                   <mark v-if="segment.hit">{{ segment.text }}</mark><span v-else>{{ segment.text }}</span>
                 </template>
               </h3>
               <p v-if="item.excerpt" class="result-description">
-                <span v-if="item.answerMatch" class="answer-label">答案 · </span>
-                <template v-for="(segment, index) in highlighted(item.excerpt)" :key="index">
+                <span v-if="item.answerMatch" class="answer-label">正文 · </span>
+                <template v-for="(segment, sIdx) in highlighted(item.excerpt)" :key="sIdx">
                   <mark v-if="segment.hit">{{ segment.text }}</mark><span v-else>{{ segment.text }}</span>
                 </template>
               </p>
+              <div v-if="item.tags?.length" class="hit-tags">
+                <span v-for="tag in item.tags" :key="tag" class="hit-tag"># {{ tag }}</span>
+              </div>
             </RouterLink>
           </div>
 
@@ -349,6 +444,49 @@ onBeforeUnmount(() => controller?.abort())
             <button type="button" :disabled="loading || result.page === 1" @click="goToPage(result.page - 1)">← 上一页</button>
             <span>第 {{ result.page }} / {{ result.totalPages }} 页</span>
             <button type="button" :disabled="loading || result.page === result.totalPages" @click="goToPage(result.page + 1)">下一页 →</button>
+          </nav>
+        </template>
+      </template>
+
+      <template v-else-if="browseResult">
+        <div class="results-toolbar">
+          <p class="results-summary">筛选出 <strong>{{ browseResult.total }}</strong> 篇知识条目</p>
+        </div>
+        <div v-if="!browseResult.items.length" class="state-card">
+          <div class="state-icon" aria-hidden="true"><SearchX :size="32" /></div>
+          <h2>当前筛选条件下暂无条目</h2>
+          <p>可以清空部分筛选条件查看更多知识条目。</p>
+        </div>
+        <template v-else>
+          <div class="result-list" :class="{ 'is-loading': loading }">
+            <RouterLink
+              v-for="(entry, index) in browseResult.items"
+              :key="entry.id"
+              :to="`/entries/${entry.id}`"
+              class="result-card stagger-enter"
+              :style="{ '--stagger-index': index }"
+            >
+              <div class="result-topline">
+                <span class="kind-tag kind-question">
+                  <BookOpenText :size="13" />
+                  {{ ENTRY_TYPE_META[normalizeEntryType(entry.entryType)].label }}
+                </span>
+                <span class="question-id-tag">#{{ entry.id }}</span>
+                <span v-if="entry.starred" class="hit-star-tag"><Star :size="11" fill="currentColor" aria-hidden="true" />星标</span>
+                <ArrowUpRight class="result-open-icon" :size="17" aria-hidden="true" />
+              </div>
+              <h3>{{ entry.questionText }}</h3>
+              <p v-if="entry.summary" class="result-description">{{ entry.summary }}</p>
+              <div v-if="entry.tags?.length" class="hit-tags">
+                <span v-for="tag in entry.tags" :key="tag" class="hit-tag"># {{ tag }}</span>
+              </div>
+            </RouterLink>
+          </div>
+
+          <nav v-if="browseResult.pages > 1" class="pagination" aria-label="筛选结果分页">
+            <button type="button" :disabled="loading || browseResult.pageNum === 1" @click="goToPage(browseResult.pageNum - 1)">← 上一页</button>
+            <span>第 {{ browseResult.pageNum }} / {{ browseResult.pages }} 页</span>
+            <button type="button" :disabled="loading || browseResult.pageNum === browseResult.pages" @click="goToPage(browseResult.pageNum + 1)">下一页 →</button>
           </nav>
         </template>
       </template>
@@ -443,4 +581,20 @@ mark { padding: 0 2px; border-radius: 3px; color: #4338ca; background: #e0e7ff; 
   .result-card:hover, .result-card:active, .filter-button:active, .suggestions button:active, .pagination button:active { transform: none; }
   .loading-spinner { animation: none; }
 }
+.facet-bar { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #e2e8f0; }
+.facet-group, .facet-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.facet-chip { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 11px; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; color: #475569; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: border-color .15s ease, background .15s ease, color .15s ease; }
+.facet-chip:hover { border-color: #93c5fd; color: #1d4ed8; }
+.facet-chip.is-active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
+.facet-star.is-active { border-color: #f59e0b; background: #fef9c3; color: #b45309; }
+.facet-clear { display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 9px; border: 0; border-radius: 999px; background: #f1f5f9; color: #64748b; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.facet-clear:hover { background: #e2e8f0; color: #0f172a; }
+.facet-tag-label { display: inline-flex; align-items: center; gap: 4px; color: #64748b; font-size: 12px; font-weight: 700; margin-right: 2px; }
+.facet-tag-chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border: 1px solid #e2e8f0; border-radius: 999px; background: #f8fafc; color: #475569; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.facet-tag-chip:hover { border-color: #93c5fd; color: #1d4ed8; }
+.facet-tag-chip.is-active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
+.facet-tag-count { color: #94a3b8; font-size: 11px; }
+.hit-star-tag { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 999px; background: #fef9c3; color: #a16207; font-size: 11px; font-weight: 700; }
+.hit-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.hit-tag { padding: 1px 8px; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: 11px; font-weight: 600; }
 </style>

@@ -45,7 +45,7 @@ function searchKnowledge() {
       <div class="search-card">
         <div class="search-card-heading">
           <span class="search-icon" aria-hidden="true"><Search :size="22" /></span>
-          <div><strong>换个关键词试试？</strong><p>搜索分类、主题和面试问题，继续你的知识探索。</p></div>
+          <div><strong>换个关键词试试？</strong><p>搜索分类、专题和知识条目，继续你的知识探索。</p></div>
         </div>
         <form class="search-form" role="search" @submit.prevent="searchKnowledge">
           <label for="not-found-search" class="sr-only">搜索知识点</label>
