@@ -34,8 +34,8 @@ async function submitKey() {
   } catch (error) {
     if (axios.isAxiosError(error)) {
       errorMessage.value = error.response?.status === 401 || error.response?.status === 403
-        ? 'API Key 无效或没有访问权限，请检查后重试。'
-        : '无法验证 API Key，请确认后端服务和网络连接正常。'
+        ? '密钥无效，请检查后重试。'
+        : '验证失败，请检查网络或服务端状态。'
     } else {
       errorMessage.value = '操作失败，请稍后重试。'
     }
@@ -50,7 +50,7 @@ async function submitKey() {
     <div class="key-card">
       <div class="key-icon" aria-hidden="true"><LockKeyhole :size="29" :stroke-width="1.8" /></div>
       <h1 id="api-key-title">设置 API Key</h1>
-      <p class="key-description">访问知识分类和主题需要验证 API Key。请输入服务端配置的密钥，验证成功后将返回原页面。</p>
+      <p class="key-description">请输入访问密钥以继续。</p>
       <form @submit.prevent="submitKey">
         <label for="api-key-input">API Key</label>
         <div class="key-input-row">
@@ -60,7 +60,7 @@ async function submitKey() {
         <p v-if="errorMessage" class="key-error" role="alert"><AlertCircle :size="17" aria-hidden="true" />{{ errorMessage }}</p>
         <button class="submit-button" type="submit" :disabled="checking || !apiKey.trim()"><LoaderCircle v-if="checking" :size="18" class="key-spinner" aria-hidden="true" /><ShieldCheck v-else :size="18" aria-hidden="true" />{{ checking ? '正在验证…' : '验证并继续' }}<ArrowRight v-if="!checking" :size="17" aria-hidden="true" /></button>
       </form>
-      <p class="key-note"><Info :size="17" aria-hidden="true" /><span>密钥仅保存在当前浏览器标签页的会话存储中，不会写入网址或前端构建文件；关闭标签页后需重新输入。请勿在公共设备上使用私人密钥。</span></p>
+      <p class="key-note"><Info :size="17" aria-hidden="true" /><span>仅保存在本机，请勿在公共设备使用。</span></p>
     </div>
   </section>
 </template>

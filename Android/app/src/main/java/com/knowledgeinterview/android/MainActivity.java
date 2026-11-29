@@ -596,8 +596,9 @@ public class MainActivity extends Activity {
     }
 
     private WebResourceResponse proxyApi(WebResourceRequest request, Uri uri) {
-        if (!"GET".equalsIgnoreCase(request.getMethod())) {
-            return response(405, "Method Not Allowed", "text/plain", "Only GET is supported by this API bridge");
+        String method = request.getMethod() == null ? "GET" : request.getMethod().toUpperCase(java.util.Locale.ROOT);
+        if (!"GET".equals(method) && !"PATCH".equals(method)) {
+            return response(405, "Method Not Allowed", "text/plain", "Only GET and PATCH are supported by this API bridge");
         }
         String endpoint = backendAddress() + uri.getEncodedPath();
         if (uri.getEncodedQuery() != null) endpoint += "?" + uri.getEncodedQuery();
@@ -605,7 +606,11 @@ public class MainActivity extends Activity {
         try {
             URL targetUrl = new URL(endpoint);
             connection = TrojanProxyManager.openConnection(this, targetUrl);
-            connection.setRequestMethod("GET");
+            connection.setRequestMethod(method);
+            if ("PATCH".equals(method)) {
+                connection.setFixedLengthStreamingMode(0);
+                connection.setDoOutput(true);
+            }
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(4000);
             connection.setReadTimeout(10000);
