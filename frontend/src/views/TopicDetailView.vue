@@ -16,6 +16,7 @@ import {
 import MarkdownContent from '../components/MarkdownContent.vue'
 import ListPagination from '../components/ListPagination.vue'
 import { readRememberedPage, rememberPage } from '../utils/pageMemory'
+import { formatPromptPreview } from '../utils/questionPrompt'
 
 /** 专题详情按 ID 查询，条目列表通过数据库分页获取，置顶条目排在最前。 */
 const route = useCachedRoute()
@@ -169,7 +170,7 @@ watch(() => route.params.id, () => { void loadTopic(true) }, { immediate: true }
                   <span v-if="question.pinned" class="entry-flag flag-pin"><Pin :size="11" aria-hidden="true" />置顶</span>
                   <span v-if="question.starred" class="entry-flag flag-star"><Star :size="11" aria-hidden="true" />星标</span>
                 </span>
-                <strong>{{ question.questionText }}</strong>
+                <strong>{{ formatPromptPreview(question.questionText) }}</strong>
                 <span v-if="question.summary" class="entry-summary">{{ question.summary }}</span>
                 <span v-if="question.tags?.length" class="entry-tags">
                   <span v-for="tag in question.tags" :key="tag" class="entry-tag"># {{ tag }}</span>
@@ -219,7 +220,7 @@ watch(() => route.params.id, () => { void loadTopic(true) }, { immediate: true }
 .question-card:focus-visible, .breadcrumbs a:focus-visible, .primary-action:focus-visible, .return-link:focus-visible { outline: 3px solid #7c3aed; outline-offset: 3px; }
 .question-number { display: grid; place-items: center; flex: 0 0 36px; height: 36px; border-radius: 9px; background: #f5f3ff; color: #7c3aed; font-size: 13px; font-weight: 800; }
 .question-main { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
-.question-main strong { line-height: 1.45; font-size: 15px; overflow-wrap: anywhere; white-space: pre-line; }
+.question-main strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.45; font-size: 15px; overflow-wrap: anywhere; }
 .question-arrow { display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 8px; background: #f2effd; color: #7c3aed; }
 .question-arrow svg { width: 17px; height: 17px; }
 .state-panel, .empty-state { padding: 36px 20px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; text-align: center; }

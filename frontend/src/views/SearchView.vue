@@ -5,6 +5,7 @@ import { useRouter, type LocationQueryRaw } from 'vue-router'
 import { useCachedRoute } from '../router/useCachedRoute'
 import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS } from '../utils/searchModeMemory'
 import SearchModeSelect from '../components/SearchModeSelect.vue'
+import { formatPromptPreview } from '../utils/questionPrompt'
 import {
   ENTRY_TYPE_META,
   errorDetail,
@@ -424,7 +425,7 @@ onBeforeUnmount(() => controller?.abort())
                 <ArrowUpRight class="result-open-icon" :size="17" aria-hidden="true" />
               </div>
               <h3>
-                <template v-for="(segment, sIdx) in highlighted(item.title)" :key="sIdx">
+                <template v-for="(segment, sIdx) in highlighted(formatPromptPreview(item.title))" :key="sIdx">
                   <mark v-if="segment.hit">{{ segment.text }}</mark><span v-else>{{ segment.text }}</span>
                 </template>
               </h3>
@@ -475,7 +476,7 @@ onBeforeUnmount(() => controller?.abort())
                 <span v-if="entry.starred" class="hit-star-tag"><Star :size="11" fill="currentColor" aria-hidden="true" />星标</span>
                 <ArrowUpRight class="result-open-icon" :size="17" aria-hidden="true" />
               </div>
-              <h3>{{ entry.questionText }}</h3>
+              <h3>{{ formatPromptPreview(entry.questionText) }}</h3>
               <p v-if="entry.summary" class="result-description">{{ entry.summary }}</p>
               <div v-if="entry.tags?.length" class="hit-tags">
                 <span v-for="tag in entry.tags" :key="tag" class="hit-tag"># {{ tag }}</span>
@@ -544,7 +545,7 @@ onBeforeUnmount(() => controller?.abort())
 .result-breadcrumb { overflow: hidden; color: #94a3b8; font-size: 12px; text-overflow: ellipsis; }
 .result-open-icon { margin-left: auto; flex-shrink: 0; color: #91a5c0; transition: transform .2s, color .2s; }
 .result-card:hover .result-open-icon { transform: translate(2px, -2px); color: #315ed2; }
-.result-card h3 { margin: 0 0 4px; font-size: 15px; line-height: 1.45; font-weight: 750; overflow-wrap: anywhere; }
+.result-card h3 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0 0 4px; font-size: 15px; line-height: 1.45; font-weight: 750; overflow-wrap: anywhere; }
 .result-description { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin: 0; color: #64748b; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; }
 .answer-label { color: #475569; font-weight: 700; }
 mark { padding: 0 2px; border-radius: 3px; color: #4338ca; background: #e0e7ff; }

@@ -13,6 +13,7 @@ import {
   type SearchMode,
 } from '../api/knowledge'
 import { markdownToPlainText } from '../utils/plainText'
+import { formatPromptPreview } from '../utils/questionPrompt'
 import { readRememberedPage, rememberPage } from '../utils/pageMemory'
 import { rememberedSearchMode, rememberSearchMode, SEARCH_MODE_OPTIONS } from '../utils/searchModeMemory'
 import SearchModeSelect from '../components/SearchModeSelect.vue'
@@ -148,7 +149,7 @@ onMounted(() => {
             <span :class="['entry-type-badge', `type-${normalizeEntryType(entry.entryType)}`]">{{ ENTRY_TYPE_META[normalizeEntryType(entry.entryType)].short }}</span>
             <ArrowUpRight class="starred-arrow" :size="16" aria-hidden="true" />
           </div>
-          <h3>{{ entry.questionText }}</h3>
+          <h3>{{ formatPromptPreview(entry.questionText) }}</h3>
           <p v-if="entry.summary" class="starred-summary">{{ entry.summary }}</p>
         </RouterLink>
       </div>
@@ -207,7 +208,7 @@ onMounted(() => {
       <div v-else class="recent-list">
         <RouterLink v-for="(item, index) in recentItems" :key="item.id" :to="`/entries/${item.id}`" class="recent-item stagger-enter" :style="{ '--stagger-index': index }">
           <SmartIcon class="recent-icon" :text="item.questionText" :size="18" />
-          <span class="recent-title">{{ item.questionText }}</span>
+          <span class="recent-title">{{ formatPromptPreview(item.questionText) }}</span>
           <span :class="['entry-type-badge', 'recent-type-badge', `type-${normalizeEntryType(item.entryType)}`]">{{ ENTRY_TYPE_META[normalizeEntryType(item.entryType)].short }}</span>
           <ArrowUpRight class="recent-arrow" :size="18" aria-hidden="true" />
         </RouterLink>
@@ -271,7 +272,7 @@ onMounted(() => {
 .recent-skeleton-row + .recent-skeleton-row { border-top: 1px solid #eef1f6; }
 .skeleton-recent-icon { width: 30px; height: 30px; flex-shrink: 0; border-radius: 8px; }
 .recent-item-icon { display: grid; flex: 0 0 30px; height: 30px; place-items: center; border-radius: 8px; background: #eef4ff; color: #5378c8; }
-.recent-title { flex: 1; min-width: 0; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.recent-title { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.45; font-weight: 650; overflow-wrap: anywhere; }
 .recent-category { max-width: 32%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8190a6; font-size: 12px; }
 .recent-arrow { flex-shrink: 0; color: #8ca0b9; transition: transform .18s, color .18s; }
 @media (max-width: 760px) {
