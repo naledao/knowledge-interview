@@ -608,6 +608,7 @@ public class MainActivity extends Activity {
             connection = TrojanProxyManager.openConnection(this, targetUrl);
             connection.setRequestMethod(method);
             if ("PATCH".equals(method)) {
+                connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
                 connection.setFixedLengthStreamingMode(0);
                 connection.setDoOutput(true);
             }

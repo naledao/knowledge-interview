@@ -11,7 +11,12 @@ import com.example.backend.knowledge.topic.domain.model.KnowledgeTopic;
 import com.example.backend.knowledge.topic.domain.repository.KnowledgeTopicRepository;
 import java.util.List;
 import java.util.Optional;
+import com.example.backend.knowledge.category.application.KnowledgeCategoryApplicationService;
+import com.example.backend.knowledge.read.interfaces.rest.KnowledgeReadController;
+import com.example.backend.knowledge.topic.application.KnowledgeTopicApplicationService;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -90,5 +95,27 @@ class KnowledgeEntryMetadataTests {
 
         verify(qRepo).findPage(null, null, null, null, "recent", req);
         verify(qRepo).findPage(null, null, null, null, null, req);
+    }
+
+    @Test
+    void toggleStarAcceptsEmptyFormUrlEncodedAndJsonBody() {
+        KnowledgeCategoryApplicationService catSvc = mock(KnowledgeCategoryApplicationService.class);
+        KnowledgeTopicApplicationService topSvc = mock(KnowledgeTopicApplicationService.class);
+        KnowledgeQuestionApplicationService qSvc = mock(KnowledgeQuestionApplicationService.class);
+        KnowledgeReadController controller = new KnowledgeReadController(catSvc, topSvc, qSvc);
+        KnowledgeQuestion expected = new KnowledgeQuestion(5L, 1L, "测试", null, "note", null, null, true, false, List.of(), 0, null, null);
+        when(qSvc.toggleStar(5L, null)).thenReturn(expected);
+        when(qSvc.toggleStar(5L, true)).thenReturn(expected);
+
+        MockHttpServletRequest androidEmptyPatch = new MockHttpServletRequest("PATCH", "/api/questions/5/star");
+        androidEmptyPatch.setContentType("application/x-www-form-urlencoded");
+        assertThat(controller.toggleStar(5L, null, androidEmptyPatch).starred()).isTrue();
+        verify(qSvc).toggleStar(5L, null);
+
+        MockHttpServletRequest jsonPatch = new MockHttpServletRequest("PATCH", "/api/questions/5/star");
+        jsonPatch.setContentType("application/json");
+        jsonPatch.setContent("{\"starred\":true}".getBytes(StandardCharsets.UTF_8));
+        assertThat(controller.toggleStar(5L, null, jsonPatch).starred()).isTrue();
+        verify(qSvc).toggleStar(5L, true);
     }
 }

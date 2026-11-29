@@ -10,14 +10,18 @@ import com.example.backend.knowledge.shared.domain.model.PageRequest;
 import com.example.backend.knowledge.shared.domain.model.PagedResult;
 import com.example.backend.knowledge.topic.application.KnowledgeTopicApplicationService;
 import com.example.backend.knowledge.topic.domain.model.KnowledgeTopic;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.NoSuchElementException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -102,18 +106,38 @@ public class KnowledgeReadController {
         return questions.random(excludeId);
     }
 
-    /** 轻量切换或设置星标收藏（兼容 /api/questions/{id}/star 与 /api/knowledge/questions/{id}/star）。 */
+    private static final Pattern STARRED_FIELD = Pattern.compile("\"starred\"\\s*:\\s*(true|false)");
+    private static final Pattern PINNED_FIELD = Pattern.compile("\"pinned\"\\s*:\\s*(true|false)");
+
+    /** 轻量切换或设置星标收藏（兼容无请求体、JSON 与安卓代理 PATCH 请求）。 */
     @PatchMapping({"/questions/{id}/star", "/knowledge/questions/{id}/star"})
     public KnowledgeQuestion toggleStar(@PathVariable long id,
-                                        @RequestBody(required = false) StarRequest body) {
-        return questions.toggleStar(id, body == null ? null : body.starred());
+                                        @RequestParam(required = false) Boolean starred,
+                                        HttpServletRequest request) {
+        Boolean target = starred != null ? starred : readBooleanField(request, STARRED_FIELD);
+        return questions.toggleStar(id, target);
     }
 
-    /** 轻量切换或设置专题置顶（兼容 /api/questions/{id}/pin 与 /api/knowledge/questions/{id}/pin）。 */
+    /** 轻量切换或设置专题置顶（兼容无请求体、JSON 与安卓代理 PATCH 请求）。 */
     @PatchMapping({"/questions/{id}/pin", "/knowledge/questions/{id}/pin"})
     public KnowledgeQuestion togglePin(@PathVariable long id,
-                                       @RequestBody(required = false) PinRequest body) {
-        return questions.togglePin(id, body == null ? null : body.pinned());
+                                       @RequestParam(required = false) Boolean pinned,
+                                       HttpServletRequest request) {
+        Boolean target = pinned != null ? pinned : readBooleanField(request, PINNED_FIELD);
+        return questions.togglePin(id, target);
+    }
+
+    private static Boolean readBooleanField(HttpServletRequest request, Pattern pattern) {
+        if (request == null) return null;
+        try {
+            byte[] raw = request.getInputStream().readAllBytes();
+            if (raw.length == 0) return null;
+            String body = new String(raw, StandardCharsets.UTF_8);
+            Matcher matcher = pattern.matcher(body);
+            return matcher.find() ? Boolean.valueOf(matcher.group(1)) : null;
+        } catch (IOException ignored) {
+            return null;
+        }
     }
 
     /** 非法参数统一返回 HTTP 400。 */

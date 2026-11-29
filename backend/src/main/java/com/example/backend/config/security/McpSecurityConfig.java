@@ -1,5 +1,6 @@
 package com.example.backend.config.security;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,6 +24,7 @@ public class McpSecurityConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/mcp", "/mcp/**").hasRole("MCP_AGENT")
                         .requestMatchers(HttpMethod.GET, "/api/app-updates/latest", "/api/app-updates/download").hasRole("MCP_AGENT")
                         .requestMatchers(HttpMethod.GET, "/api/categories", "/api/categories/**", "/api/topics", "/api/topics/**", "/api/questions", "/api/questions/**", "/api/tags", "/api/search", "/api/search/hot-keywords").hasRole("MCP_AGENT")
