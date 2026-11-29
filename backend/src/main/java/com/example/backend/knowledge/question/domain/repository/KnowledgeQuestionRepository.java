@@ -16,6 +16,11 @@ public interface KnowledgeQuestionRepository {
         return findPage(topicId, request);
     }
 
+    /** 支持按专题、条目类型、标签、星标与排序方式分页查询。 */
+    default PagedResult<KnowledgeQuestion> findPage(Long topicId, String entryType, String tag, Boolean starred, String sort, PageRequest request) {
+        return findPage(topicId, entryType, tag, starred, request);
+    }
+
     List<KnowledgeQuestion> findAll();
     List<KnowledgeQuestion> findByTopicId(long topicId);
     Optional<KnowledgeQuestion> findPrevious(long topicId, int sortOrder, long id);

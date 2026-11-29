@@ -6,12 +6,10 @@ import {
   getCategories,
   getQuestions,
   getTags,
-  getTopics,
   normalizeEntryType,
   type KnowledgeCategory,
   type KnowledgeQuestion,
   type KnowledgeTag,
-  type KnowledgeTopic,
   type SearchMode,
 } from '../api/knowledge'
 import { markdownToPlainText } from '../utils/plainText'
@@ -31,60 +29,70 @@ const searchModeModel = computed<SearchMode>({
   set: (value) => rememberSearchMode(value),
 })
 const searchPlaceholder = computed(() => (rememberedSearchMode.value === 'exact' ? '输入条目 ID（如 42）' : '搜索知识库'))
-const loading = ref(true)
-const error = ref('')
+
+const categoryLoading = ref(true)
+const categoryError = ref('')
 const categories = ref<KnowledgeCategory[]>([])
-const recentItems = ref<{ id: number; title: string; category: string }[]>([])
-const starredEntries = ref<KnowledgeQuestion[]>([])
-const hotTags = ref<KnowledgeTag[]>([])
 const categoryPage = ref(readRememberedPage('home:categories'))
 const categoryPages = ref(0)
+let categoryRequestSeq = 0
 
-function timestamp(value: string | null): number {
-  const parsed = value ? Date.parse(value) : NaN
-  return Number.isNaN(parsed) ? 0 : parsed
-}
+const overviewLoading = ref(true)
+const recentError = ref('')
+const recentItems = ref<KnowledgeQuestion[]>([])
+const starredEntries = ref<KnowledgeQuestion[]>([])
+const hotTags = ref<KnowledgeTag[]>([])
 
-async function loadHome() {
-  loading.value = true
-  error.value = ''
+async function loadCategories(page = categoryPage.value) {
+  const reqId = ++categoryRequestSeq
+  categoryLoading.value = true
+  categoryError.value = ''
   try {
-    const [categoryData, topicData, starredData, tagData] = await Promise.all([
-      getCategories(categoryPage.value),
-      getTopics(),
-      getQuestions(undefined, 1, { starred: true }).catch(() => null),
-      getTags().catch(() => [] as KnowledgeTag[]),
-    ])
+    const categoryData = await getCategories(page)
+    if (reqId !== categoryRequestSeq) return
     categoryPages.value = categoryData.pages
-    if (categoryPage.value > Math.max(1, categoryData.pages)) {
-      categoryPage.value = Math.max(1, categoryData.pages)
-      rememberPage('home:categories', Math.max(1, categoryData.pages))
-      void loadHome()
+    const safeMaxPage = Math.max(1, categoryData.pages)
+    if (page > safeMaxPage) {
+      categoryPage.value = safeMaxPage
+      rememberPage('home:categories', safeMaxPage)
+      void loadCategories(safeMaxPage)
       return
     }
     categories.value = [...categoryData.items]
       .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
       .map((category) => ({ ...category, description: markdownToPlainText(category.description) }))
-    const names = new Map(categoryData.items.map((category) => [category.id, category.name]))
-    recentItems.value = [...topicData.items]
-      .sort((a, b) => timestamp(b.updatedAt || b.createdAt) - timestamp(a.updatedAt || a.createdAt) || b.id - a.id)
-      .slice(0, 5)
-      .map((topic: KnowledgeTopic) => ({
-        id: topic.id,
-        title: topic.title,
-        category: names.get(topic.categoryId) || '',
-      }))
+  } catch (cause) {
+    if (reqId !== categoryRequestSeq) return
+    categories.value = []
+    categoryError.value = '加载失败，请重试'
+    console.error('知识领域加载失败', cause)
+  } finally {
+    if (reqId === categoryRequestSeq) {
+      categoryLoading.value = false
+    }
+  }
+}
+
+async function loadOverview() {
+  overviewLoading.value = true
+  recentError.value = ''
+  try {
+    const [recentData, starredData, tagData] = await Promise.all([
+      getQuestions(undefined, 1, { sort: 'recent' }),
+      getQuestions(undefined, 1, { starred: true }).catch(() => null),
+      getTags().catch(() => [] as KnowledgeTag[]),
+    ])
+    recentItems.value = recentData.items.slice(0, 5)
     starredEntries.value = starredData?.items ?? []
     hotTags.value = tagData.filter((item) => item.entryCount > 0).slice(0, 16)
   } catch (cause) {
-    categories.value = []
     recentItems.value = []
     starredEntries.value = []
     hotTags.value = []
-    error.value = '加载失败，请重试'
-    console.error('首页数据加载失败', cause)
+    recentError.value = '加载失败，请重试'
+    console.error('首页概览加载失败', cause)
   } finally {
-    loading.value = false
+    overviewLoading.value = false
   }
 }
 
@@ -92,7 +100,7 @@ function changeCategoryPage(page: number) {
   if (page < 1 || page > categoryPages.value || page === categoryPage.value) return
   rememberPage('home:categories', page)
   categoryPage.value = page
-  void loadHome()
+  void loadCategories(page)
 }
 
 function search() {
@@ -103,7 +111,10 @@ function search() {
   void router.push({ name: 'search', query })
 }
 
-onMounted(loadHome)
+onMounted(() => {
+  void loadCategories()
+  void loadOverview()
+})
 </script>
 
 <template>
@@ -126,7 +137,7 @@ onMounted(loadHome)
       </div>
     </section>
 
-    <section v-if="!loading && starredEntries.length" class="home-section starred-section" aria-labelledby="starred-heading">
+    <section v-if="!overviewLoading && starredEntries.length" class="home-section starred-section" aria-labelledby="starred-heading">
       <div class="home-section-heading">
         <h2 id="starred-heading"><Star :size="21" aria-hidden="true" />星标收藏</h2>
         <RouterLink :to="{ name: 'search', query: { starred: 'true' } }" class="section-link">查看全部 <ArrowRight :size="16" aria-hidden="true" /></RouterLink>
@@ -147,7 +158,7 @@ onMounted(loadHome)
       <div class="home-section-heading">
         <h2 id="category-heading"><Layers3 :size="22" aria-hidden="true" />知识领域</h2>
       </div>
-      <div v-if="loading" class="category-grid" role="status" aria-label="加载分类中">
+      <div v-if="categoryLoading" class="category-grid" role="status" aria-label="加载分类中">
         <div v-for="n in 6" :key="n" class="skeleton-card category-skeleton" aria-hidden="true">
           <div class="skeleton-icon skeleton-shimmer"></div>
           <div class="skeleton-line skeleton-line-lg skeleton-shimmer" style="width: 58%"></div>
@@ -155,7 +166,7 @@ onMounted(loadHome)
           <div class="skeleton-line skeleton-shimmer" style="width: 68%"></div>
         </div>
       </div>
-      <div v-else-if="error" class="home-status home-error" role="alert">{{ error }} <button type="button" @click="loadHome">重试</button></div>
+      <div v-else-if="categoryError" class="home-status home-error" role="alert">{{ categoryError }} <button type="button" @click="loadCategories()">重试</button></div>
       <p v-else-if="!categories.length" class="home-status">暂无分类</p>
       <div v-else class="category-grid">
         <RouterLink v-for="(category, index) in categories" :key="category.id" :to="`/categories/${category.id}`" class="category-card stagger-enter" :style="{ '--stagger-index': index }">
@@ -163,10 +174,10 @@ onMounted(loadHome)
           <p v-if="category.description">{{ category.description }}</p>
         </RouterLink>
       </div>
-      <ListPagination :page-num="categoryPage" :pages="categoryPages" :loading="loading" @change="changeCategoryPage" />
+      <ListPagination :page-num="categoryPage" :pages="categoryPages" :loading="categoryLoading" @change="changeCategoryPage" />
     </section>
 
-    <section v-if="!loading && hotTags.length" class="home-section tags-section" aria-labelledby="tags-heading">
+    <section v-if="!overviewLoading && hotTags.length" class="home-section tags-section" aria-labelledby="tags-heading">
       <div class="home-section-heading">
         <h2 id="tags-heading"><Tag :size="20" aria-hidden="true" />热门标签</h2>
         <RouterLink to="/search" class="section-link">按标签筛选 <ArrowRight :size="16" aria-hidden="true" /></RouterLink>
@@ -184,26 +195,26 @@ onMounted(loadHome)
         <h2 id="recent-heading"><Clock3 :size="22" aria-hidden="true" />最近更新</h2>
         <RouterLink to="/search" class="section-link">搜索更多 <ArrowRight :size="16" aria-hidden="true" /></RouterLink>
       </div>
-      <div v-if="loading" class="recent-list" role="status" aria-label="加载最近更新中">
+      <div v-if="overviewLoading" class="recent-list" role="status" aria-label="加载最近更新中">
         <div v-for="n in 5" :key="n" class="recent-skeleton-row" aria-hidden="true">
           <div class="skeleton-recent-icon skeleton-shimmer"></div>
           <div class="skeleton-line skeleton-shimmer" style="flex: 1; max-width: 62%"></div>
           <div class="skeleton-line skeleton-shimmer" style="width: 54px; margin-left: auto"></div>
         </div>
       </div>
+      <div v-else-if="recentError" class="home-status home-error" role="alert">{{ recentError }} <button type="button" @click="loadOverview()">重试</button></div>
       <p v-else-if="!recentItems.length" class="home-status">暂无内容</p>
       <div v-else class="recent-list">
-        <RouterLink v-for="(item, index) in recentItems" :key="item.id" :to="`/topics/${item.id}`" class="recent-item stagger-enter" :style="{ '--stagger-index': index }">
-          <SmartIcon class="recent-icon" :text="item.title" :size="18" />
-          <span class="recent-title">{{ item.title }}</span>
-          <span v-if="item.category" class="recent-category">{{ item.category }}</span>
+        <RouterLink v-for="(item, index) in recentItems" :key="item.id" :to="`/entries/${item.id}`" class="recent-item stagger-enter" :style="{ '--stagger-index': index }">
+          <SmartIcon class="recent-icon" :text="item.questionText" :size="18" />
+          <span class="recent-title">{{ item.questionText }}</span>
+          <span :class="['entry-type-badge', 'recent-type-badge', `type-${normalizeEntryType(item.entryType)}`]">{{ ENTRY_TYPE_META[normalizeEntryType(item.entryType)].short }}</span>
           <ArrowUpRight class="recent-arrow" :size="18" aria-hidden="true" />
         </RouterLink>
       </div>
     </section>
   </div>
 </template>
-
 <style scoped>
 .home-page { padding: 0; color: #172439; }
 .home-page * { box-sizing: border-box; }
@@ -299,6 +310,7 @@ onMounted(loadHome)
 .starred-arrow { color: #94a3b8; flex-shrink: 0; }
 .starred-card h3 { margin: 0; font-size: 15px; line-height: 1.45; font-weight: 700; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .starred-summary { margin: 0; font-size: 13px; line-height: 1.5; color: #64748b; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.recent-type-badge { flex-shrink: 0; }
 .entry-type-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .02em; }
 .entry-type-badge.type-note { background: #eff6ff; color: #1d4ed8; }
 .entry-type-badge.type-qa { background: #fef3c7; color: #b45309; }

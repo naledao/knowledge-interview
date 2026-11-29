@@ -68,18 +68,20 @@ public class KnowledgeReadController {
         return topics.get(id);
     }
 
-    /** 可按专题、条目类型、标签与星标筛选知识条目，单页最多6条。 */
+    /** 可按专题、条目类型、标签、星标与排序方式筛选知识条目，单页最多6条。 */
     @GetMapping("/questions")
     public PagedResult<KnowledgeQuestion> listQuestions(@RequestParam(required = false) Long topicId,
                                                          @RequestParam(required = false) String entryType,
                                                          @RequestParam(required = false) String tag,
                                                          @RequestParam(required = false) Boolean starred,
+                                                         @RequestParam(required = false) String sort,
                                                          @RequestParam(required = false) Integer pageNum,
                                                          @RequestParam(required = false) Integer pageSize) {
-        if (entryType == null && tag == null && starred == null) {
+        boolean hasSort = sort != null && !sort.isBlank();
+        if (entryType == null && tag == null && starred == null && !hasSort) {
             return questions.list(topicId, PageRequest.of(pageNum, pageSize));
         }
-        return questions.list(topicId, entryType, tag, starred, PageRequest.of(pageNum, pageSize));
+        return questions.list(topicId, entryType, tag, starred, sort, PageRequest.of(pageNum, pageSize));
     }
 
     /** 条目详情按 ID 查询，避免下载全部 HTML 正文。 */

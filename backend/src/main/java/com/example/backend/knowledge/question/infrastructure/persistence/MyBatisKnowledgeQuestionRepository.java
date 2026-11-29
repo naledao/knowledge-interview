@@ -33,11 +33,17 @@ public class MyBatisKnowledgeQuestionRepository implements KnowledgeQuestionRepo
 
     @Override
     public PagedResult<KnowledgeQuestion> findPage(Long topicId, String entryType, String tag, Boolean starred, PageRequest request) {
-        if (entryType == null && tag == null && starred == null) {
+        return findPage(topicId, entryType, tag, starred, null, request);
+    }
+
+    @Override
+    public PagedResult<KnowledgeQuestion> findPage(Long topicId, String entryType, String tag, Boolean starred, String sort, PageRequest request) {
+        String normalizedSort = "recent".equalsIgnoreCase(sort) ? "recent" : null;
+        if (entryType == null && tag == null && starred == null && normalizedSort == null) {
             return findPage(topicId, request);
         }
         PageInfo<KnowledgeQuestionRow> page = PageHelper.startPage(request.pageNum(), request.pageSize())
-                .doSelectPageInfo(() -> mapper.findFiltered(topicId, entryType, tag, starred));
+                .doSelectPageInfo(() -> mapper.findFiltered(topicId, entryType, tag, starred, normalizedSort));
         return toPagedResult(page);
     }
 

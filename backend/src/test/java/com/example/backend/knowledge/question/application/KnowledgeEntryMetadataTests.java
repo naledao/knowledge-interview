@@ -3,6 +3,8 @@ package com.example.backend.knowledge.question.application;
 import com.example.backend.knowledge.question.domain.model.EntryType;
 import com.example.backend.knowledge.question.domain.model.KnowledgeQuestion;
 import com.example.backend.knowledge.question.domain.repository.KnowledgeQuestionRepository;
+import com.example.backend.knowledge.shared.domain.model.PageRequest;
+import com.example.backend.knowledge.shared.domain.model.PagedResult;
 import com.example.backend.knowledge.tag.application.KnowledgeTagApplicationService;
 import com.example.backend.knowledge.tag.domain.repository.KnowledgeTagRepository;
 import com.example.backend.knowledge.topic.domain.model.KnowledgeTopic;
@@ -72,5 +74,21 @@ class KnowledgeEntryMetadataTests {
         assertThat(created.entryType()).isEqualTo("guide");
         assertThat(created.tags()).containsExactly("Git", "排错");
         verify(tagRepo).replaceEntryTags(99L, List.of("Git", "排错"));
+    }
+
+    @Test
+    void passesNormalizedRecentSortToRepository() {
+        KnowledgeQuestionRepository qRepo = mock(KnowledgeQuestionRepository.class);
+        KnowledgeTopicRepository tRepo = mock(KnowledgeTopicRepository.class);
+        KnowledgeQuestionApplicationService service = new KnowledgeQuestionApplicationService(qRepo, tRepo);
+        PageRequest req = PageRequest.of(1, 6);
+        PagedResult<KnowledgeQuestion> empty = new PagedResult<>(1, 6, 0, 0, false, List.of());
+        when(qRepo.findPage(any(), any(), any(), any(), any(), any())).thenReturn(empty);
+
+        service.list(null, null, null, null, " RECENT ", req);
+        service.list(null, null, null, null, "unknown", req);
+
+        verify(qRepo).findPage(null, null, null, null, "recent", req);
+        verify(qRepo).findPage(null, null, null, null, null, req);
     }
 }

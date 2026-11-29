@@ -190,6 +190,7 @@ export interface QuestionListFilters {
   entryType?: EntryType
   tag?: string
   starred?: boolean
+  sort?: 'recent'
 }
 
 /** 按专题及可选条件分页获取知识条目列表。 */
@@ -204,6 +205,7 @@ export async function getQuestions(
   if (filters?.entryType) params.entryType = filters.entryType
   if (filters?.tag) params.tag = filters.tag
   if (filters?.starred !== undefined) params.starred = filters.starred
+  if (filters?.sort) params.sort = filters.sort
   const { data } = await client.get<PageResult<KnowledgeQuestion>>('/questions', { params, signal })
   return data
 }

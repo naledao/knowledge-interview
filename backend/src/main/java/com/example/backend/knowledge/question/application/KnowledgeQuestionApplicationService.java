@@ -87,10 +87,18 @@ public class KnowledgeQuestionApplicationService {
     @Transactional(readOnly = true)
     public PagedResult<KnowledgeQuestion> list(Long topicId, String entryType, String tag,
                                                Boolean starred, PageRequest request) {
+        return list(topicId, entryType, tag, starred, null, request);
+    }
+
+    /** 按专题、条目类型、标签、星标与排序方式分页查询知识条目。 */
+    @Transactional(readOnly = true)
+    public PagedResult<KnowledgeQuestion> list(Long topicId, String entryType, String tag,
+                                               Boolean starred, String sort, PageRequest request) {
         if (topicId != null) ensureTopicExists(topicId);
         String normalizedType = EntryType.normalizeNullable(entryType);
         String normalizedTag = (tag == null || tag.isBlank()) ? null : tag.trim();
-        PagedResult<KnowledgeQuestion> page = repository.findPage(topicId, normalizedType, normalizedTag, starred, request);
+        String normalizedSort = (sort != null && "recent".equalsIgnoreCase(sort.trim())) ? "recent" : null;
+        PagedResult<KnowledgeQuestion> page = repository.findPage(topicId, normalizedType, normalizedTag, starred, normalizedSort, request);
         return attachTags(page);
     }
 

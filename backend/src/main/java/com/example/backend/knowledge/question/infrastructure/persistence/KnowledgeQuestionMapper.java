@@ -41,6 +41,7 @@ public interface KnowledgeQuestionMapper {
             + "<if test='tag != null'>AND EXISTS (SELECT 1 FROM knowledge_entry_tag et JOIN knowledge_tag t ON t.id = et.tag_id WHERE et.entry_id = q.id AND t.name = #{tag})</if>"
             + "</where> "
             + "<choose>"
+            + "<when test='sort != null and sort == &quot;recent&quot;'>ORDER BY q.updated_at DESC, q.id DESC</when>"
             + "<when test='topicId == null and starred != null and starred'>ORDER BY q.updated_at DESC, q.id DESC</when>"
             + "<when test='topicId != null'>ORDER BY q.pinned DESC, q.sort_order ASC, q.id ASC</when>"
             + "<otherwise>ORDER BY q.pinned DESC, q.updated_at DESC, q.id DESC</otherwise>"
@@ -49,7 +50,7 @@ public interface KnowledgeQuestionMapper {
     List<KnowledgeQuestionRow> findFiltered(@Param("topicId") Long topicId,
                                             @Param("entryType") String entryType,
                                             @Param("tag") String tag,
-                                            @Param("starred") Boolean starred);
+                                            @Param("starred") Boolean starred, @Param("sort") String sort);
 
     /** 按置顶优先（pinned DESC, sort_order ASC, id ASC）查询同一专题的上一篇。 */
     @Select("SELECT id, topic_id, question_text, NULL AS answer_text, entry_type, summary, source_url, starred, pinned, sort_order, created_at, updated_at "
