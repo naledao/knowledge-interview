@@ -390,15 +390,15 @@ onUnmounted(() => {
 
       <div class="detail-layout" :class="{ 'has-toc': hasToc }">
         <section class="answer-section" aria-labelledby="answer-heading">
-          <div class="answer-header">
+          <div class="answer-heading">
             <h2 id="answer-heading"><BookOpenCheck :size="23" aria-hidden="true" />{{ isQaEntry ? '解析内容' : '内容详情' }}</h2>
-            <button v-if="answerText && isQaEntry" type="button" class="toggle-answer" @click="showAnswer = !showAnswer">
+            <button v-if="answerText && isQaEntry" type="button" class="answer-toggle" @click="showAnswer = !showAnswer">
               <EyeOff v-if="showAnswer" :size="16" aria-hidden="true" />
               <Eye v-else :size="16" aria-hidden="true" />
               {{ showAnswer ? '自测遮罩' : '显示解析' }}
             </button>
           </div>
-          <div class="answer-body" :class="{ 'is-empty': !answerText, 'is-hidden': !showAnswer, 'is-collapsed': !showAnswer }">
+          <div class="answer-card" :class="{ 'answer-card-html': answerIsHtml && showAnswer, 'is-empty': !answerText, 'is-hidden': !showAnswer, 'is-collapsed': !showAnswer }">
             <p v-if="!answerText" class="empty-answer">该条目尚未补充正文内容。</p>
             <template v-else>
               <div class="answer-collapse" :class="{ 'is-collapsed': !showAnswer }">
