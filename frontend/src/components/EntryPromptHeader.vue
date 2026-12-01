@@ -41,8 +41,6 @@ const emit = defineEmits<{
   (e: 'copy-content'): void
 }>()
 
-const COLLAPSE_MIN_HEIGHT = 120
-
 const parsed = computed(() => parseQuestionPrompt(props.question.questionText))
 const isLongMode = computed(() => parsed.value.mode === 'long')
 
@@ -60,7 +58,7 @@ const mobileBackLabel = computed(() => {
 
 const innerRef = ref<HTMLElement | null>(null)
 const isExpanded = ref(false)
-const needsCollapse = ref(false)
+const needsCollapse = isLongMode
 const measuredHeight = ref(0)
 let resizeObserver: ResizeObserver | null = null
 
@@ -74,13 +72,11 @@ const viewportStyle = computed(() => {
 
 function measurePromptHeight() {
   if (!isLongMode.value || !innerRef.value) {
-    needsCollapse.value = false
     measuredHeight.value = 0
     return
   }
   const height = Math.ceil(innerRef.value.scrollHeight)
   measuredHeight.value = height
-  needsCollapse.value = height > COLLAPSE_MIN_HEIGHT
 }
 
 function bindResizeObserver() {
@@ -119,7 +115,6 @@ watch(
   [() => props.question.id, () => props.question.questionText],
   async () => {
     isExpanded.value = false
-    needsCollapse.value = false
     measuredHeight.value = 0
     await nextTick()
     bindResizeObserver()
@@ -136,6 +131,7 @@ onMounted(() => {
 })
 
 onActivated(() => {
+  isExpanded.value = false
   void nextTick().then(() => {
     bindResizeObserver()
     bindStemObserver()
