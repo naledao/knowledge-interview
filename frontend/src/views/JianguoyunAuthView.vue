@@ -9,7 +9,6 @@ import {
   Eye,
   EyeOff,
   FolderCheck,
-  Info,
   LoaderCircle,
   Plug,
   RefreshCw,
@@ -39,6 +38,7 @@ const disconnecting = ref(false)
 const confirmDisconnect = ref(false)
 const showPassword = ref(false)
 const showGuideModal = ref(false)
+const showInfoModal = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
 
@@ -183,8 +183,9 @@ async function handleDisconnect() {
 }
 
 function handleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && showGuideModal.value) {
-    showGuideModal.value = false
+  if (event.key === 'Escape') {
+    if (showGuideModal.value) showGuideModal.value = false
+    if (showInfoModal.value) showInfoModal.value = false
   }
 }
 
@@ -207,12 +208,18 @@ onUnmounted(() => {
             <Cloud v-if="status?.connected" :size="22" />
             <CloudOff v-else :size="22" />
           </span>
-          <div>
-            <div class="title-row">
-              <h1>坚果云 WebDAV 认证</h1>
-              <span class="status-pill" :class="`is-${statusBadge.tone}`">{{ statusBadge.label }}</span>
-            </div>
-            <p class="subtitle">通过坚果云第三方应用密码接入 WebDAV，配置持久化到数据库，保存前自动验证账号与工作目录。</p>
+          <div class="title-row">
+            <h1>坚果云 WebDAV 认证</h1>
+            <span class="status-pill" :class="`is-${statusBadge.tone}`">{{ statusBadge.label }}</span>
+            <button
+              type="button"
+              class="help-icon-btn"
+              aria-label="查看坚果云认证说明"
+              title="查看坚果云认证说明"
+              @click="showInfoModal = true"
+            >
+              <CircleHelp :size="17" />
+            </button>
           </div>
         </div>
         <button type="button" class="ghost-btn" :disabled="loading" @click="loadStatus()">
@@ -324,7 +331,7 @@ onUnmounted(() => {
           </div>
 
           <div class="form-field">
-            <label for="jgy-base-path">同步工作目录（不存在时保存后自动创建）</label>
+            <label for="jgy-base-path">同步工作目录</label>
             <input
               id="jgy-base-path"
               v-model="form.basePath"
@@ -368,14 +375,6 @@ onUnmounted(() => {
           </div>
         </form>
       </template>
-
-      <footer class="note-box">
-        <Info :size="15" />
-        <span>
-          提示：坚果云 WebDAV 必须使用「第三方应用密码」而非主登录密码；默认会在「我的坚果云」下初始化工作目录。若后端配置了
-          <code>JIANGUOYUN_ENCRYPTION_KEY</code>，应用密码将以 AES-256-GCM 加密入库。
-        </span>
-      </footer>
     </div>
 
     <Teleport to="body">
@@ -435,6 +434,37 @@ onUnmounted(() => {
 
           <footer class="guide-footer">
             <button type="button" class="primary-btn" @click="showGuideModal = false">我知道了</button>
+          </footer>
+        </div>
+      </div>
+      <div
+        v-if="showInfoModal"
+        class="guide-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="jgy-info-title"
+        @click.self="showInfoModal = false"
+      >
+        <div class="guide-modal">
+          <header class="guide-header">
+            <div class="guide-title-wrap">
+              <CircleHelp :size="19" class="guide-title-icon" />
+              <h2 id="jgy-info-title">坚果云认证说明</h2>
+            </div>
+            <button type="button" class="guide-close-btn" aria-label="关闭说明" @click="showInfoModal = false">
+              <X :size="18" />
+            </button>
+          </header>
+          <div class="guide-body">
+            <ul class="info-help-list">
+              <li>通过坚果云第三方应用密码接入 WebDAV，配置持久化到数据库，保存前会自动验证账号与工作目录。</li>
+              <li>坚果云 WebDAV 必须使用「第三方应用密码」而非主登录密码。</li>
+              <li>同步工作目录默认初始化在「我的坚果云」下，保存时若目录不存在会自动创建。</li>
+              <li>若后端配置了 <code>JIANGUOYUN_ENCRYPTION_KEY</code>，应用密码将以 AES-256-GCM 加密入库。</li>
+            </ul>
+          </div>
+          <footer class="guide-footer">
+            <button type="button" class="primary-btn" @click="showInfoModal = false">我知道了</button>
           </footer>
         </div>
       </div>
@@ -1020,5 +1050,38 @@ button:disabled {
   .is-spin {
     animation: none;
   }
+}
+
+.help-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #dbe5f3;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #64748b;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, border-color 0.16s;
+}
+.help-icon-btn:hover {
+  background: #eef4ff;
+  border-color: #bfdbfe;
+  color: #2563eb;
+}
+
+.info-help-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 10px;
+  font-size: 13.5px;
+  color: #334155;
+  line-height: 1.65;
+}
+.info-help-list code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
 }
 </style>
