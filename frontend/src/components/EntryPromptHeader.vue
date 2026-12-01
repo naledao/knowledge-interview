@@ -57,7 +57,7 @@ const mobileBackLabel = computed(() => {
 })
 
 const innerRef = ref<HTMLElement | null>(null)
-const isExpanded = ref(false)
+const isExpanded = ref(true)
 const needsCollapse = isLongMode
 const measuredHeight = ref(0)
 let resizeObserver: ResizeObserver | null = null
@@ -114,7 +114,7 @@ function releaseStem() {
 watch(
   [() => props.question.id, () => props.question.questionText],
   async () => {
-    isExpanded.value = false
+    isExpanded.value = true
     measuredHeight.value = 0
     await nextTick()
     bindResizeObserver()
@@ -131,7 +131,7 @@ onMounted(() => {
 })
 
 onActivated(() => {
-  isExpanded.value = false
+  isExpanded.value = true
   void nextTick().then(() => {
     bindResizeObserver()
     bindStemObserver()
