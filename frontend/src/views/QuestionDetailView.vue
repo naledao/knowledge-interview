@@ -13,6 +13,7 @@ import {
   AlertCircle,
   Shuffle,
   ListTree,
+  X,
 } from '@lucide/vue'
 import axios from 'axios'
 import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -56,6 +57,8 @@ const pinning = ref(false)
 const copiedKind = ref<'link' | 'content' | ''>('')
 const tocHeadings = ref<TocHeading[]>([])
 const mobileTocOpen = ref(false)
+const activeHeadingId = ref('')
+const tocSheetListRef = ref<HTMLElement | null>(null)
 const markdownContainerRef = ref<HTMLElement | null>(null)
 const htmlRendererRef = ref<InstanceType<typeof HtmlAnswerRenderer> | null>(null)
 let scrollRafId = 0
@@ -80,6 +83,34 @@ function syncReadingMetrics() {
   const y = window.scrollY
   readProgress.value = maxScroll > 40 ? Math.min(1, Math.max(0, y / maxScroll)) : 0
   showBackToTop.value = y > 360
+  updateActiveHeading()
+}
+
+function collectHeadingPositions(): { id: string; top: number }[] {
+  if (answerIsHtml.value) return htmlRendererRef.value?.getHeadingPositions() ?? []
+  const root = markdownContainerRef.value
+  if (!root) return []
+  const positions: { id: string; top: number }[] = []
+  for (const item of tocHeadings.value) {
+    const el = root.querySelector(`#${CSS.escape(item.id)}`)
+    if (el) positions.push({ id: item.id, top: el.getBoundingClientRect().top + window.scrollY })
+  }
+  return positions
+}
+
+/** 滚动高亮：取视口上沿（预留顶栏高度）之上最后一个标题作为当前章节。 */
+function updateActiveHeading() {
+  if (!hasToc.value) {
+    activeHeadingId.value = ''
+    return
+  }
+  const line = window.scrollY + 96
+  let current = ''
+  for (const item of collectHeadingPositions().sort((a, b) => a.top - b.top)) {
+    if (item.top <= line) current = item.id
+    else break
+  }
+  if (activeHeadingId.value !== current) activeHeadingId.value = current
 }
 
 function scheduleReadingMetrics() {
@@ -200,6 +231,7 @@ async function loadQuestion() {
   neighbors.value = { previous: null, next: null }
   tocHeadings.value = []
   mobileTocOpen.value = false
+  activeHeadingId.value = ''
   loading.value = true
   errorMessage.value = ''
   notFound.value = false
@@ -249,7 +281,29 @@ watch(answerText, async () => {
   extractMarkdownHeadings()
 })
 
+watch(hasToc, (value) => {
+  if (!value) {
+    mobileTocOpen.value = false
+    activeHeadingId.value = ''
+  } else {
+    scheduleReadingMetrics()
+  }
+})
+watch(mobileTocOpen, async (open) => {
+  if (!open) return
+  updateActiveHeading()
+  await nextTick()
+  const list = tocSheetListRef.value
+  const active = list?.querySelector<HTMLElement>('.is-active')
+  if (list && active) list.scrollTop = Math.max(0, active.offsetTop - list.clientHeight / 2 + active.offsetHeight / 2)
+})
+
+function onTocKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && mobileTocOpen.value) mobileTocOpen.value = false
+}
+
 onMounted(() => {
+  window.addEventListener('keydown', onTocKeydown)
   window.addEventListener('scroll', scheduleReadingMetrics, { passive: true })
   window.addEventListener('resize', scheduleReadingMetrics, { passive: true })
 })
@@ -259,10 +313,12 @@ onActivated(() => {
 })
 onDeactivated(() => {
   isActiveView.value = false
+  mobileTocOpen.value = false
   if (scrollRafId) { window.cancelAnimationFrame(scrollRafId); scrollRafId = 0 }
 })
 onUnmounted(() => {
   window.removeEventListener('scroll', scheduleReadingMetrics)
+  window.removeEventListener('keydown', onTocKeydown)
   window.removeEventListener('resize', scheduleReadingMetrics)
   if (scrollRafId) { window.cancelAnimationFrame(scrollRafId); scrollRafId = 0 }
   if (copyTimer) window.clearTimeout(copyTimer)
@@ -348,20 +404,12 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div v-if="hasToc && mobileTocOpen" class="mobile-toc-panel">
-            <ul class="toc-list">
-              <li v-for="item in tocHeadings" :key="item.id" :class="`toc-level-${item.level}`">
-                <button type="button" @click="jumpToHeading(item.id)">{{ item.text }}</button>
-              </li>
-            </ul>
-          </div>
-
           <div class="answer-card" :class="{ 'answer-card-html': answerIsHtml && showAnswer, 'is-empty': !answerText, 'is-hidden': !showAnswer, 'is-collapsed': !showAnswer }">
             <p v-if="!answerText" class="empty-answer">该条目尚未补充正文内容。</p>
             <template v-else>
               <div class="answer-collapse" :class="{ 'is-collapsed': !showAnswer }">
                 <div class="answer-collapse-inner">
-                  <HtmlAnswerRenderer v-if="answerIsHtml" ref="htmlRendererRef" :source="answerText" @headings="onHtmlHeadings" />
+                  <HtmlAnswerRenderer v-if="answerIsHtml" ref="htmlRendererRef" :source="answerText" @headings="onHtmlHeadings" @layout="scheduleReadingMetrics" />
                   <div v-else ref="markdownContainerRef">
                     <MarkdownContent class="answer-text" :source="answerText" />
                   </div>
@@ -415,6 +463,45 @@ onUnmounted(() => {
         <ArrowUp :size="19" aria-hidden="true" />
       </button>
     </Transition>
+
+    <Transition name="fab-pop">
+      <button
+        v-if="isActiveView && question && !loading && hasToc && showBackToTop && !mobileTocOpen"
+        type="button"
+        class="toc-fab"
+        aria-label="打开目录"
+        title="目录"
+        @click="mobileTocOpen = true"
+      >
+        <ListTree :size="19" aria-hidden="true" />
+      </button>
+    </Transition>
+
+    <Teleport to="body">
+      <Transition name="toc-sheet">
+        <div v-if="isActiveView && hasToc && mobileTocOpen" class="toc-sheet-root" role="dialog" aria-modal="true" aria-label="目录大纲">
+          <div class="toc-sheet-mask" @click="mobileTocOpen = false"></div>
+          <div class="toc-sheet">
+            <div class="toc-sheet-header">
+              <span class="toc-sheet-title"><ListTree :size="15" aria-hidden="true" />目录大纲</span>
+              <button type="button" class="toc-sheet-close" aria-label="关闭目录" @click="mobileTocOpen = false">
+                <X :size="17" aria-hidden="true" />
+              </button>
+            </div>
+            <ul ref="tocSheetListRef" class="toc-sheet-list">
+              <li v-for="item in tocHeadings" :key="item.id" :class="`toc-level-${item.level}`">
+                <button
+                  type="button"
+                  :class="{ 'is-active': item.id === activeHeadingId }"
+                  :aria-current="item.id === activeHeadingId ? 'location' : undefined"
+                  @click="jumpToHeading(item.id)"
+                >{{ item.text }}</button>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
@@ -481,7 +568,6 @@ onUnmounted(() => {
 .desktop-toc { position: sticky; top: calc(82px + var(--entry-stem-h, 0px)); max-height: calc(100vh - 104px - var(--entry-stem-h, 0px)); overflow-y: auto; }
 .desktop-toc-card { padding: 14px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; }
 .desktop-toc-header { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 13px; font-weight: 700; color: #334155; }
-.mobile-toc-panel { display: none; margin-bottom: 12px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
 .toc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .toc-list li button { display: block; width: 100%; padding: 5px 8px; border: 0; border-radius: 7px; background: transparent; color: #475569; font: inherit; font-size: 13px; line-height: 1.45; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toc-list li button:hover { background: #eff6ff; color: #1d4ed8; }
@@ -490,7 +576,6 @@ onUnmounted(() => {
   .detail-layout.has-toc { display: block; }
   .desktop-toc { display: none; }
   .mobile-toc-chip { display: inline-flex; }
-  .mobile-toc-panel { display: block; }
 }
 @media (max-width: 720px) {
   .answer-card { padding: 16px 14px; }
@@ -505,4 +590,30 @@ onUnmounted(() => {
   .nav-card:hover, .nav-card:active, .answer-toggle:active, .random-next-button:active, .back-to-top-fab:active { transform: none; }
   .answer-collapse, .fab-pop-enter-active, .fab-pop-leave-active { transition: none; }
 }
-</style>
+
+/* 移动端悬浮目录按钮与底部抽屉 */
+.toc-fab { position: fixed; right: 16px; bottom: 76px; z-index: 35; display: none; place-items: center; width: 42px; height: 42px; padding: 0; border: 1px solid #dbeafe; border-radius: 50%; background: rgba(255, 255, 255, .94); color: #2563eb; box-shadow: 0 8px 22px rgba(30, 64, 175, .16); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); cursor: pointer; transition: background .16s, transform var(--motion-micro, 140ms) var(--ease-micro, cubic-bezier(0.2, 0, 0, 1)), box-shadow .16s; }
+.toc-fab:hover { background: #eff6ff; }
+.toc-fab:active { transform: scale(0.92); }
+.toc-sheet-root { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; }
+.toc-sheet-mask { position: absolute; inset: 0; background: rgba(15, 23, 42, .38); touch-action: none; }
+.toc-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-height: 60vh; border-radius: 16px 16px 0 0; background: #fff; box-shadow: 0 -10px 30px rgba(15, 23, 42, .18); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.toc-sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 12px 6px 16px; flex-shrink: 0; }
+.toc-sheet-title { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: #334155; }
+.toc-sheet-close { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #64748b; cursor: pointer; }
+.toc-sheet-close:active { background: #f1f5f9; }
+.toc-sheet-list { position: relative; flex: 1; min-height: 0; margin: 0; padding: 4px 10px 12px; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
+.toc-sheet-list li button { display: block; width: 100%; padding: 10px 12px; border: 0; border-radius: 9px; background: transparent; color: #334155; font: inherit; font-size: 14px; line-height: 1.5; text-align: left; cursor: pointer; }
+.toc-sheet-list li.toc-level-3 button { padding-left: 28px; font-size: 13px; color: #64748b; }
+.toc-sheet-list li button:active { background: #f1f5f9; }
+.toc-sheet-list li button.is-active { background: #eff6ff; color: #1d4ed8; font-weight: 700; }
+.toc-sheet-enter-active, .toc-sheet-leave-active { transition: opacity 200ms ease; }
+.toc-sheet-enter-active .toc-sheet, .toc-sheet-leave-active .toc-sheet { transition: transform 240ms var(--ease-enter, cubic-bezier(0.22, 1, 0.36, 1)); }
+.toc-sheet-enter-from, .toc-sheet-leave-to { opacity: 0; }
+.toc-sheet-enter-from .toc-sheet, .toc-sheet-leave-to .toc-sheet { transform: translateY(100%); }
+@media (max-width: 1080px) { .toc-fab { display: grid; } }
+@media (min-width: 1081px) { .toc-sheet-root { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .toc-fab:active { transform: none; }
+  .toc-sheet-enter-active, .toc-sheet-leave-active, .toc-sheet-enter-active .toc-sheet, .toc-sheet-leave-active .toc-sheet { transition: none; }
+}</style>
