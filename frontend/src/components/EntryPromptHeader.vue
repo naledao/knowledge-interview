@@ -12,7 +12,7 @@ import {
   Pin,
   Star,
 } from '@lucide/vue'
-import { computed, nextTick, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ENTRY_TYPE_META,
   type EntryType,
@@ -21,6 +21,7 @@ import {
   type KnowledgeTopic,
 } from '../api/knowledge'
 import { parseQuestionPrompt } from '../utils/questionPrompt'
+import { clearEntryStemHeight, setEntryStemHeight } from '../utils/entryStem'
 
 const props = defineProps<{
   question: KnowledgeQuestion
@@ -95,6 +96,28 @@ function bindResizeObserver() {
   resizeObserver.observe(innerRef.value)
 }
 
+const stemRef = ref<HTMLElement | null>(null)
+let stemObserver: ResizeObserver | null = null
+
+/** 把固定题干的实际高度同步到全局变量，供目录栏与锚点跳转避让。 */
+function publishStemHeight() {
+  setEntryStemHeight(stemRef.value?.getBoundingClientRect().height ?? 0)
+}
+
+function bindStemObserver() {
+  stemObserver?.disconnect()
+  stemObserver = null
+  publishStemHeight()
+  if (typeof ResizeObserver === 'undefined' || !stemRef.value) return
+  stemObserver = new ResizeObserver(publishStemHeight)
+  stemObserver.observe(stemRef.value)
+}
+
+function releaseStem() {
+  stemObserver?.disconnect()
+  stemObserver = null
+  clearEntryStemHeight()
+}
 watch(
   [() => props.question.id, () => props.question.questionText],
   async () => {
@@ -112,19 +135,24 @@ onMounted(() => {
   bindResizeObserver()
   measurePromptHeight()
   window.addEventListener('resize', measurePromptHeight, { passive: true })
+  void nextTick().then(bindStemObserver)
 })
 
 onActivated(() => {
   void nextTick().then(() => {
     bindResizeObserver()
+    bindStemObserver()
     measurePromptHeight()
   })
 })
+
+onDeactivated(releaseStem)
 
 onUnmounted(() => {
   resizeObserver?.disconnect()
   resizeObserver = null
   window.removeEventListener('resize', measurePromptHeight)
+  releaseStem()
 })
 </script>
 
@@ -264,84 +292,87 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 模式 A：短标题 -->
-      <h1 v-if="!isLongMode" class="entry-short-title">
-        <template v-for="(seg, idx) in parsed.blocks[0]?.kind === 'paragraph' ? parsed.blocks[0].segments : []" :key="idx">
-          <code v-if="seg.kind === 'code'" class="prompt-code">{{ seg.text }}</code>
-          <strong v-else-if="seg.kind === 'strong'" class="prompt-strong">{{ seg.text }}</strong>
-          <template v-else>{{ seg.text }}</template>
-        </template>
-      </h1>
+      <!-- 题干固定区：滚动正文时吸附在顶部栏下方 -->
+      <div ref="stemRef" class="entry-stem-sticky">
+        <!-- 模式 A：短标题 -->
+        <h1 v-if="!isLongMode" class="entry-short-title">
+          <template v-for="(seg, idx) in parsed.blocks[0]?.kind === 'paragraph' ? parsed.blocks[0].segments : []" :key="idx">
+            <code v-if="seg.kind === 'code'" class="prompt-code">{{ seg.text }}</code>
+            <strong v-else-if="seg.kind === 'strong'" class="prompt-strong">{{ seg.text }}</strong>
+            <template v-else>{{ seg.text }}</template>
+          </template>
+        </h1>
 
-      <!-- 模式 B：长场景 / 结构化题干 Callout -->
-      <div
-        v-else
-        class="entry-prompt-callout"
-        :class="[`accent-${entryType}`, { 'is-collapsible': needsCollapse, 'is-expanded': isExpanded }]"
-      >
-        <div class="prompt-body-viewport" :style="viewportStyle">
-          <div ref="innerRef" class="prompt-body-inner">
-            <h1 v-if="parsed.leadTitle" class="prompt-lead-title">
-              <template v-for="(seg, idx) in parsed.leadTitle" :key="idx">
-                <code v-if="seg.kind === 'code'" class="prompt-code">{{ seg.text }}</code>
-                <strong v-else-if="seg.kind === 'strong'" class="prompt-strong">{{ seg.text }}</strong>
-                <template v-else>{{ seg.text }}</template>
-              </template>
-            </h1>
-
-            <template v-for="(block, bIdx) in parsed.blocks" :key="bIdx">
-              <p v-if="block.kind === 'paragraph'" class="prompt-paragraph">
-                <template v-for="(seg, sIdx) in block.segments" :key="sIdx">
+        <!-- 模式 B：长场景 / 结构化题干 Callout -->
+        <div
+          v-else
+          class="entry-prompt-callout"
+          :class="[`accent-${entryType}`, { 'is-collapsible': needsCollapse, 'is-expanded': isExpanded }]"
+        >
+          <div class="prompt-body-viewport" :style="viewportStyle">
+            <div ref="innerRef" class="prompt-body-inner">
+              <h1 v-if="parsed.leadTitle" class="prompt-lead-title">
+                <template v-for="(seg, idx) in parsed.leadTitle" :key="idx">
                   <code v-if="seg.kind === 'code'" class="prompt-code">{{ seg.text }}</code>
                   <strong v-else-if="seg.kind === 'strong'" class="prompt-strong">{{ seg.text }}</strong>
                   <template v-else>{{ seg.text }}</template>
                 </template>
-              </p>
+              </h1>
 
-              <ol v-else-if="block.kind === 'ordered-list'" class="prompt-ordered-list">
-                <li v-for="(item, iIdx) in block.items" :key="iIdx">
-                  <span class="prompt-num-badge" aria-hidden="true">{{ item.marker }}</span>
-                  <span class="prompt-item-text">
-                    <template v-for="(seg, sIdx) in item.segments" :key="sIdx">
-                      <code v-if="seg.kind === 'code'" class="prompt-code">{{ seg.text }}</code>
-                      <strong v-else-if="seg.kind === 'strong'" class="prompt-strong">{{ seg.text }}</strong>
-                      <template v-else>{{ seg.text }}</template>
-                    </template>
-                  </span>
-                </li>
-              </ol>
+              <template v-for="(block, bIdx) in parsed.blocks" :key="bIdx">
+                <p v-if="block.kind === 'paragraph'" class="prompt-paragraph">
+                  <template v-for="(seg, sIdx) in block.segments" :key="sIdx">
+                    <code v-if="seg.kind === 'code'" class="prompt-code">{{ seg.text }}</code>
+                    <strong v-else-if="seg.kind === 'strong'" class="prompt-strong">{{ seg.text }}</strong>
+                    <template v-else>{{ seg.text }}</template>
+                  </template>
+                </p>
 
-              <ul v-else-if="block.kind === 'unordered-list'" class="prompt-unordered-list">
-                <li v-for="(item, iIdx) in block.items" :key="iIdx">
-                  <span class="prompt-bullet-dot" aria-hidden="true"></span>
-                  <span class="prompt-item-text">
-                    <template v-for="(seg, sIdx) in item.segments" :key="sIdx">
-                      <code v-if="seg.kind === 'code'" class="prompt-code">{{ seg.text }}</code>
-                      <strong v-else-if="seg.kind === 'strong'" class="prompt-strong">{{ seg.text }}</strong>
-                      <template v-else>{{ seg.text }}</template>
-                    </template>
-                  </span>
-                </li>
-              </ul>
-            </template>
+                <ol v-else-if="block.kind === 'ordered-list'" class="prompt-ordered-list">
+                  <li v-for="(item, iIdx) in block.items" :key="iIdx">
+                    <span class="prompt-num-badge" aria-hidden="true">{{ item.marker }}</span>
+                    <span class="prompt-item-text">
+                      <template v-for="(seg, sIdx) in item.segments" :key="sIdx">
+                        <code v-if="seg.kind === 'code'" class="prompt-code">{{ seg.text }}</code>
+                        <strong v-else-if="seg.kind === 'strong'" class="prompt-strong">{{ seg.text }}</strong>
+                        <template v-else>{{ seg.text }}</template>
+                      </template>
+                    </span>
+                  </li>
+                </ol>
+
+                <ul v-else-if="block.kind === 'unordered-list'" class="prompt-unordered-list">
+                  <li v-for="(item, iIdx) in block.items" :key="iIdx">
+                    <span class="prompt-bullet-dot" aria-hidden="true"></span>
+                    <span class="prompt-item-text">
+                      <template v-for="(seg, sIdx) in item.segments" :key="sIdx">
+                        <code v-if="seg.kind === 'code'" class="prompt-code">{{ seg.text }}</code>
+                        <strong v-else-if="seg.kind === 'strong'" class="prompt-strong">{{ seg.text }}</strong>
+                        <template v-else>{{ seg.text }}</template>
+                      </template>
+                    </span>
+                  </li>
+                </ul>
+              </template>
+            </div>
+            <div v-if="needsCollapse && !isExpanded" class="prompt-fade-mask" aria-hidden="true"></div>
           </div>
-          <div v-if="needsCollapse && !isExpanded" class="prompt-fade-mask" aria-hidden="true"></div>
-        </div>
 
-        <button
-          v-if="needsCollapse"
-          type="button"
-          class="prompt-collapse-btn"
-          :aria-expanded="isExpanded"
-          @click="isExpanded = !isExpanded"
-        >
-          <template v-if="isExpanded">
-            收起题干 <ChevronUp :size="15" aria-hidden="true" />
-          </template>
-          <template v-else>
-            展开完整题干 <ChevronDown :size="15" aria-hidden="true" />
-          </template>
-        </button>
+          <button
+            v-if="needsCollapse"
+            type="button"
+            class="prompt-collapse-btn"
+            :aria-expanded="isExpanded"
+            @click="isExpanded = !isExpanded"
+          >
+            <template v-if="isExpanded">
+              收起题干 <ChevronUp :size="15" aria-hidden="true" />
+            </template>
+            <template v-else>
+              展开完整题干 <ChevronDown :size="15" aria-hidden="true" />
+            </template>
+          </button>
+        </div>
       </div>
 
       <p v-if="question.summary" class="entry-summary-note">{{ question.summary }}</p>
@@ -363,12 +394,15 @@ onUnmounted(() => {
           rel="noopener noreferrer"
         ><ExternalLink :size="13" aria-hidden="true" />参考来源</a>
       </div>
+      <div class="entry-header-rule" aria-hidden="true"></div>
     </header>
   </div>
 </template>
 
 <style scoped>
-.entry-header-shell { margin-bottom: 18px; }
+/* 页眉容器不生成盒子，让固定题干的吸附范围覆盖整个详情页 */
+.entry-header-shell,
+.entry-doc-header { display: contents; }
 
 /* 桌面端单行面包屑 */
 .desktop-breadcrumbs {
@@ -403,9 +437,22 @@ onUnmounted(() => {
 .mobile-top-bar { display: none; }
 
 /* 文档流页眉 */
-.entry-doc-header {
-  padding-bottom: 14px;
+/* 页眉底部分隔线（页眉容器为 display: contents，分隔线由独立元素承担） */
+.entry-header-rule {
+  margin: 14px 0 18px;
   border-bottom: 1px solid #e2e8f0;
+}
+
+/* 题干固定：滚动正文时吸附在顶部栏下方；过长时在容器内部滚动 */
+.entry-stem-sticky {
+  position: sticky;
+  top: var(--header-height);
+  z-index: 30;
+  padding: 4px 0 8px;
+  background: #f8fafc;
+  max-height: 55vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .entry-meta-bar {
   display: flex;
@@ -700,7 +747,8 @@ onUnmounted(() => {
 .entry-source-link:hover { text-decoration: underline; }
 
 @media (max-width: 640px) {
-  .entry-header-shell { margin-bottom: 14px; }
+  .entry-stem-sticky { max-height: 45vh; }
+  .entry-header-rule { margin: 12px 0 14px; }
   .desktop-breadcrumbs,
   .desktop-only-id,
   .desktop-only-actions {
@@ -737,7 +785,6 @@ onUnmounted(() => {
     gap: 6px;
     flex-shrink: 0;
   }
-  .entry-doc-header { padding-bottom: 12px; }
   .entry-meta-bar { margin-bottom: 8px; }
   .entry-short-title {
     font-size: 20px;

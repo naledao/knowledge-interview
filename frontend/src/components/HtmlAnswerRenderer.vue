@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { entryStemOffset } from '../utils/entryStem'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 export interface TocHeading {
@@ -74,7 +75,7 @@ function handleMessage(event: MessageEvent) {
   } else if (data.type === SCROLL_RES_TYPE && typeof data.top === 'number' && Number.isFinite(data.top)) {
     const frameTop = iframeRef.value.getBoundingClientRect().top + window.scrollY
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    window.scrollTo({ top: Math.max(0, frameTop + data.top - 84), behavior: reduceMotion ? 'auto' : 'smooth' })
+    window.scrollTo({ top: Math.max(0, frameTop + data.top - 84 - entryStemOffset()), behavior: reduceMotion ? 'auto' : 'smooth' })
   }
 }
 

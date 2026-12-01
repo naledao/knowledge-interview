@@ -36,6 +36,7 @@ import HtmlAnswerRenderer, { type TocHeading } from '../components/HtmlAnswerRen
 import { isHtmlAnswer } from '../utils/answerFormat'
 import { formatPromptPreview } from '../utils/questionPrompt'
 import { useRandomQuestion } from '../composables/useRandomQuestion'
+import { entryStemOffset } from '../utils/entryStem'
 
 /** 条目详情通过主键获取完整正文与元数据，支持星标、置顶、复制、自测遮罩与长文目录大纲（TOC）。 */
 const route = useCachedRoute()
@@ -125,7 +126,7 @@ function jumpToHeading(id: string) {
   }
   const target = markdownContainerRef.value?.querySelector(`#${CSS.escape(id)}`)
   if (target) {
-    const top = target.getBoundingClientRect().top + window.scrollY - 84
+    const top = target.getBoundingClientRect().top + window.scrollY - 84 - entryStemOffset()
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     window.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? 'auto' : 'smooth' })
   }
@@ -477,7 +478,7 @@ onUnmounted(() => {
 .question-page a:focus-visible, .question-page button:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
 .detail-layout { display: block; }
 .detail-layout.has-toc { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 20px; align-items: start; }
-.desktop-toc { position: sticky; top: 82px; max-height: calc(100vh - 104px); overflow-y: auto; }
+.desktop-toc { position: sticky; top: calc(82px + var(--entry-stem-h, 0px)); max-height: calc(100vh - 104px - var(--entry-stem-h, 0px)); overflow-y: auto; }
 .desktop-toc-card { padding: 14px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; }
 .desktop-toc-header { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 13px; font-weight: 700; color: #334155; }
 .mobile-toc-panel { display: none; margin-bottom: 12px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
