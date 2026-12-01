@@ -41,9 +41,7 @@ const emit = defineEmits<{
   (e: 'copy-content'): void
 }>()
 
-const COLLAPSED_HEIGHT_DESKTOP = 96
-const COLLAPSED_HEIGHT_MOBILE = 112
-const COLLAPSE_BUFFER = 28
+const COLLAPSE_MIN_HEIGHT = 120
 
 const parsed = computed(() => parseQuestionPrompt(props.question.questionText))
 const isLongMode = computed(() => parsed.value.mode === 'long')
@@ -64,7 +62,6 @@ const innerRef = ref<HTMLElement | null>(null)
 const isExpanded = ref(false)
 const needsCollapse = ref(false)
 const measuredHeight = ref(0)
-const collapsedHeight = ref(COLLAPSED_HEIGHT_DESKTOP)
 let resizeObserver: ResizeObserver | null = null
 
 const viewportStyle = computed(() => {
@@ -72,7 +69,7 @@ const viewportStyle = computed(() => {
   if (isExpanded.value) {
     return measuredHeight.value > 0 ? { maxHeight: `${measuredHeight.value + 8}px` } : undefined
   }
-  return { maxHeight: `${collapsedHeight.value}px` }
+  return { maxHeight: '0px' }
 })
 
 function measurePromptHeight() {
@@ -83,8 +80,7 @@ function measurePromptHeight() {
   }
   const height = Math.ceil(innerRef.value.scrollHeight)
   measuredHeight.value = height
-  collapsedHeight.value = window.innerWidth <= 640 ? COLLAPSED_HEIGHT_MOBILE : COLLAPSED_HEIGHT_DESKTOP
-  needsCollapse.value = height > collapsedHeight.value + COLLAPSE_BUFFER
+  needsCollapse.value = height > COLLAPSE_MIN_HEIGHT
 }
 
 function bindResizeObserver() {
@@ -310,7 +306,7 @@ onUnmounted(() => {
           class="entry-prompt-callout"
           :class="[`accent-${entryType}`, { 'is-collapsible': needsCollapse, 'is-expanded': isExpanded }]"
         >
-          <div class="prompt-body-viewport" :style="viewportStyle">
+          <div class="prompt-body-viewport" :style="viewportStyle" :aria-hidden="needsCollapse && !isExpanded">
             <div ref="innerRef" class="prompt-body-inner">
               <h1 v-if="parsed.leadTitle" class="prompt-lead-title">
                 <template v-for="(seg, idx) in parsed.leadTitle" :key="idx">
@@ -356,7 +352,6 @@ onUnmounted(() => {
                 </ul>
               </template>
             </div>
-            <div v-if="needsCollapse && !isExpanded" class="prompt-fade-mask" aria-hidden="true"></div>
           </div>
 
           <button
@@ -370,7 +365,7 @@ onUnmounted(() => {
               收起题干 <ChevronUp :size="15" aria-hidden="true" />
             </template>
             <template v-else>
-              展开完整题干 <ChevronDown :size="15" aria-hidden="true" />
+              展开题干 <ChevronDown :size="15" aria-hidden="true" />
             </template>
           </button>
         </div>
@@ -664,15 +659,6 @@ onUnmounted(() => {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.88em;
 }
-.prompt-fade-mask {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 48px;
-  background: linear-gradient(to bottom, rgba(248, 250, 252, 0), #f8fafc);
-  pointer-events: none;
-}
 .prompt-collapse-btn {
   display: flex;
   align-items: center;
@@ -694,6 +680,10 @@ onUnmounted(() => {
 .prompt-collapse-btn:hover {
   background: #f1f5f9;
   color: #1d4ed8;
+}
+/* 完全折叠时正文区高度为 0，只剩一条展开栏，去掉多余分隔线 */
+.entry-prompt-callout.is-collapsible:not(.is-expanded) .prompt-collapse-btn {
+  border-top: 0;
 }
 
 /* 摘要与底部标签/来源 */
