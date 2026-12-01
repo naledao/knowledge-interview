@@ -41,9 +41,9 @@ const emit = defineEmits<{
   (e: 'copy-content'): void
 }>()
 
-const COLLAPSED_HEIGHT = 200
-const MOBILE_THRESHOLD = 220
-const DESKTOP_THRESHOLD = 260
+const COLLAPSED_HEIGHT_DESKTOP = 96
+const COLLAPSED_HEIGHT_MOBILE = 112
+const COLLAPSE_BUFFER = 28
 
 const parsed = computed(() => parseQuestionPrompt(props.question.questionText))
 const isLongMode = computed(() => parsed.value.mode === 'long')
@@ -64,6 +64,7 @@ const innerRef = ref<HTMLElement | null>(null)
 const isExpanded = ref(false)
 const needsCollapse = ref(false)
 const measuredHeight = ref(0)
+const collapsedHeight = ref(COLLAPSED_HEIGHT_DESKTOP)
 let resizeObserver: ResizeObserver | null = null
 
 const viewportStyle = computed(() => {
@@ -71,7 +72,7 @@ const viewportStyle = computed(() => {
   if (isExpanded.value) {
     return measuredHeight.value > 0 ? { maxHeight: `${measuredHeight.value + 8}px` } : undefined
   }
-  return { maxHeight: `${COLLAPSED_HEIGHT}px` }
+  return { maxHeight: `${collapsedHeight.value}px` }
 })
 
 function measurePromptHeight() {
@@ -82,8 +83,8 @@ function measurePromptHeight() {
   }
   const height = Math.ceil(innerRef.value.scrollHeight)
   measuredHeight.value = height
-  const threshold = window.innerWidth <= 640 ? MOBILE_THRESHOLD : DESKTOP_THRESHOLD
-  needsCollapse.value = height > threshold
+  collapsedHeight.value = window.innerWidth <= 640 ? COLLAPSED_HEIGHT_MOBILE : COLLAPSED_HEIGHT_DESKTOP
+  needsCollapse.value = height > collapsedHeight.value + COLLAPSE_BUFFER
 }
 
 function bindResizeObserver() {
