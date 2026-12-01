@@ -26,7 +26,9 @@ const router = createRouter({
       redirect: (to) => ({ name: 'entry-detail', params: { id: to.params.id }, query: to.query, hash: to.hash }),
     },
     { path: '/search', name: 'search', component: () => import('../views/SearchView.vue'), meta: { title: '搜索知识库' } },
-    { path: '/api-key', name: 'api-key', component: () => import('../views/ApiKeyView.vue'), meta: { title: 'API Key 验证' } },
+    { path: '/api-key', name: 'api-key', component: () => import('../views/ApiKeyView.vue'), meta: { title: '访问密钥设置' } },
+    { path: '/jianguoyun', name: 'jianguoyun-auth', component: () => import('../views/JianguoyunAuthView.vue'), meta: { title: '坚果云认证' } },
+    { path: '/database-backup', name: 'database-backup', component: () => import('../views/DatabaseBackupView.vue'), meta: { title: '数据库备份' } },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('../views/NotFoundView.vue'), meta: { title: '页面不存在' } },
   ],
 })

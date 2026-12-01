@@ -1,0 +1,636 @@
+<script setup lang="ts">
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  CircleHelp,
+  Cloud,
+  CloudUpload,
+  Database,
+  LoaderCircle,
+  RefreshCw,
+  X,
+} from '@lucide/vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import {
+  backupDatabaseToJianguoyun,
+  extractJianguoyunError,
+  getJianguoyunStatus,
+  type JianguoyunAuthStatus,
+  type JianguoyunDatabaseBackupResult,
+} from '../api/jianguoyun'
+
+const status = ref<JianguoyunAuthStatus | null>(null)
+const loading = ref(true)
+const backingUp = ref(false)
+const errorMessage = ref('')
+const backupResult = ref<JianguoyunDatabaseBackupResult | null>(null)
+const customDirectory = ref('backups/database')
+const showHelpModal = ref(false)
+
+const targetBackupDirectory = computed(() => {
+  const base = (status.value?.basePath || '/我的坚果云/knowledge-interview').replace(/\/+$/, '')
+  const sub = customDirectory.value.trim().replace(/^\/+|\/+$/g, '')
+  return sub ? `${base}/${sub}` : base
+})
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(date)
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && showHelpModal.value) {
+    showHelpModal.value = false
+  }
+}
+
+async function loadStatus() {
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    status.value = await getJianguoyunStatus()
+  } catch (err) {
+    status.value = null
+    errorMessage.value = extractJianguoyunError(err, '无法获取坚果云连接状态。')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function handleBackupDatabase() {
+  if (backingUp.value || !status.value?.connected) return
+  backingUp.value = true
+  errorMessage.value = ''
+  try {
+    backupResult.value = await backupDatabaseToJianguoyun(customDirectory.value)
+  } catch (err) {
+    errorMessage.value = extractJianguoyunError(err, '数据库备份上传失败，请稍后重试。')
+  } finally {
+    backingUp.value = false
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
+  void loadStatus()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown)
+})
+</script>
+
+<template>
+  <section class="backup-page" aria-labelledby="db-backup-page-title">
+    <div class="backup-card">
+      <header class="card-head">
+        <div class="head-title">
+          <div class="brand-badge" :class="{ 'is-ok': status?.connected }">
+            <Database :size="22" />
+          </div>
+          <div class="title-row">
+            <h1 id="db-backup-page-title">数据库备份</h1>
+            <span v-if="loading" class="status-pill is-idle">检查中…</span>
+            <span v-else class="status-pill" :class="status?.connected ? 'is-ok' : 'is-idle'">
+              {{ status?.connected ? '坚果云已连接' : '未连接坚果云' }}
+            </span>
+            <button
+              type="button"
+              class="help-icon-btn"
+              aria-label="查看数据库备份说明"
+              title="查看数据库备份说明"
+              @click="showHelpModal = true"
+            >
+              <CircleHelp :size="17" />
+            </button>
+          </div>
+        </div>
+        <button type="button" class="ghost-btn" :disabled="loading || backingUp" @click="loadStatus">
+          <RefreshCw :size="15" :class="{ 'is-spin': loading }" />
+          <span>刷新状态</span>
+        </button>
+      </header>
+
+      <div v-if="errorMessage" class="alert is-error" role="alert">
+        <AlertCircle :size="16" />
+        <span>{{ errorMessage }}</span>
+      </div>
+
+      <div v-if="loading" class="loading-box">
+        <LoaderCircle :size="20" class="is-spin" />
+        <span>正在加载坚果云连接状态…</span>
+      </div>
+
+      <template v-else-if="status?.connected">
+        <div class="backup-meta">
+          <div class="meta-row">
+            <span class="meta-label">绑定账号</span>
+            <span class="meta-value">{{ status.username }}</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">目标目录</span>
+            <code class="meta-value">{{ targetBackupDirectory }}</code>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="backup-dir-input">备份子目录</label>
+          <input
+            id="backup-dir-input"
+            v-model="customDirectory"
+            type="text"
+            placeholder="backups/database"
+            autocomplete="off"
+          />
+        </div>
+
+        <div v-if="backupResult" class="backup-success" role="status">
+          <div class="backup-success-head">
+            <CheckCircle2 :size="16" />
+            <span>数据库已成功导出并上传至坚果云</span>
+          </div>
+          <dl class="backup-summary">
+            <div><dt>文件名</dt><dd><code>{{ backupResult.fileName }}</code></dd></div>
+            <div><dt>远程路径</dt><dd><code>{{ backupResult.remotePath }}</code></dd></div>
+            <div><dt>数据规模</dt><dd>{{ backupResult.tableCount }} 张表 · {{ backupResult.totalRows }} 条记录 · {{ formatBytes(backupResult.sizeBytes) }}</dd></div>
+            <div><dt>备份时间</dt><dd>{{ formatDateTime(backupResult.backedUpAt) }}</dd></div>
+          </dl>
+        </div>
+
+        <div class="action-bar">
+          <button
+            type="button"
+            class="primary-btn"
+            :disabled="backingUp"
+            @click="handleBackupDatabase"
+          >
+            <LoaderCircle v-if="backingUp" :size="16" class="is-spin" />
+            <CloudUpload v-else :size="16" />
+            <span>{{ backingUp ? '正在导出并上传备份…' : '立即备份数据库到坚果云' }}</span>
+          </button>
+        </div>
+      </template>
+
+      <div v-else class="disconnected-box">
+        <RouterLink to="/jianguoyun" class="primary-btn link-btn">
+          <Cloud :size="16" />
+          <span>前往坚果云认证</span>
+          <ArrowRight :size="15" />
+        </RouterLink>
+      </div>
+    </div>
+
+    <Teleport to="body">
+      <div
+        v-if="showHelpModal"
+        class="help-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="db-backup-help-title"
+        @click.self="showHelpModal = false"
+      >
+        <div class="help-modal">
+          <header class="help-header">
+            <div class="help-title-wrap">
+              <CircleHelp :size="18" class="help-title-icon" />
+              <h2 id="db-backup-help-title">数据库备份说明</h2>
+            </div>
+            <button type="button" class="help-close-btn" aria-label="关闭说明" @click="showHelpModal = false">
+              <X :size="18" />
+            </button>
+          </header>
+          <ul class="help-list">
+            <li>将当前 MySQL 数据库的全部表结构与数据导出为 SQL 文件，并自动上传至坚果云。</li>
+            <li>每次备份会自动生成带时间戳的 <code>.sql</code> 文件（包含建表语句与全部记录），不会覆盖历史备份。</li>
+            <li>备份子目录为相对于坚果云工作目录的路径，默认保存至 <code>backups/database</code>。</li>
+            <li>未连接坚果云时，请先前往「坚果云认证」完成连接配置。</li>
+          </ul>
+          <footer class="help-footer">
+            <button type="button" class="primary-btn" @click="showHelpModal = false">我知道了</button>
+          </footer>
+        </div>
+      </div>
+    </Teleport>
+  </section>
+</template>
+
+<style scoped>
+.backup-page {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0 28px;
+}
+
+.backup-card {
+  width: 100%;
+  max-width: 760px;
+  background: #ffffff;
+  border: 1px solid #dbe5f3;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.head-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #eef4ff;
+  color: #2563eb;
+}
+.brand-badge.is-ok {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+h1 {
+  margin: 0;
+  font-size: 21px;
+  color: #0f172a;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.status-pill.is-ok {
+  background: #dcfce7;
+  color: #15803d;
+}
+.status-pill.is-idle {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.help-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #dbe5f3;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #64748b;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, border-color 0.16s;
+}
+.help-icon-btn:hover {
+  background: #eef4ff;
+  border-color: #bfdbfe;
+  color: #2563eb;
+}
+
+.ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #dbe5f3;
+  background: #f8fafc;
+  color: #334155;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ghost-btn:hover:not(:disabled) {
+  background: #eef4ff;
+  border-color: #bfdbfe;
+}
+.ghost-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.loading-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 14px;
+}
+
+.backup-meta {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.meta-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: #1e293b;
+}
+
+.meta-label {
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.meta-value {
+  text-align: right;
+  word-break: break-all;
+}
+
+code.meta-value,
+.backup-summary code,
+.help-list code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-field label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.form-field input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fafdff;
+  font: inherit;
+  font-size: 14px;
+  color: #0f172a;
+  box-sizing: border-box;
+}
+.form-field input:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.alert.is-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+}
+.alert svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.backup-success {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+}
+
+.backup-success-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.backup-summary {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.backup-summary div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.backup-summary dt {
+  color: #15803d;
+  flex-shrink: 0;
+}
+
+.backup-summary dd {
+  margin: 0;
+  text-align: right;
+  color: #14532d;
+  word-break: break-all;
+}
+
+.action-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px 18px;
+  border: none;
+  border-radius: 10px;
+  background: #2563eb;
+  color: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.18s, box-shadow 0.18s;
+}
+.primary-btn:hover:not(:disabled) {
+  background: #1d4ed8;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.2);
+}
+.primary-btn:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+}
+
+.disconnected-box {
+  display: flex;
+  align-items: center;
+}
+
+.help-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.help-modal {
+  width: 100%;
+  max-width: 460px;
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid #dbe5f3;
+  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.22);
+  overflow: hidden;
+}
+
+.help-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.help-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.help-title-icon {
+  color: #2563eb;
+}
+
+.help-header h2 {
+  margin: 0;
+  font-size: 16px;
+  color: #0f172a;
+}
+
+.help-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+.help-close-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.help-list {
+  margin: 0;
+  padding: 16px 20px 16px 36px;
+  display: grid;
+  gap: 10px;
+  font-size: 13.5px;
+  color: #334155;
+  line-height: 1.65;
+}
+
+.help-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 20px 16px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.is-spin {
+  animation: db-spin 1s linear infinite;
+}
+@keyframes db-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 640px) {
+  .backup-card {
+    padding: 18px 16px;
+  }
+  .meta-row,
+  .backup-summary div {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .meta-value,
+  .backup-summary dd {
+    text-align: left;
+  }
+  .primary-btn {
+    width: 100%;
+  }
+}
+</style>

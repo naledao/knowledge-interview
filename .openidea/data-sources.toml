@@ -8,7 +8,7 @@ name = "knowledge_interview"
 port = 3306
 properties = []
 readOnly = false
-savePassword = false
+savePassword = true
 ssl = "prefer"
 sslCaFile = ""
 sslCertFile = ""
@@ -20,16 +20,15 @@ vendor = ""
 
 [data-source.introspection]
 allDatabases = true
-allSchemas = true
+allSchemas = false
 databases = []
 objectFilter = ""
-schemas = []
+schemas = ["knowledge_interview"]
 showSystem = false
 showTemplates = false
 
 [data-source.options]
 defaultSchema = ""
-instantClient = ""
 singleDatabase = false
 startupScript = ""
 timeZone = ""

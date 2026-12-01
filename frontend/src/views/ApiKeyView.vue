@@ -49,7 +49,7 @@ async function submitKey() {
   <section class="api-key-page" aria-labelledby="api-key-title">
     <div class="key-card">
       <div class="key-icon" aria-hidden="true"><LockKeyhole :size="29" :stroke-width="1.8" /></div>
-      <h1 id="api-key-title">设置 API Key</h1>
+      <h1 id="api-key-title">访问密钥设置</h1>
       <p class="key-description">请输入访问密钥以继续。</p>
       <form @submit.prevent="submitKey">
         <label for="api-key-input">API Key</label>

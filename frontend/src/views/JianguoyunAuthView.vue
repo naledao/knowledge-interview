@@ -1,0 +1,1024 @@
+<script setup lang="ts">
+import {
+  AlertCircle,
+  CheckCircle2,
+  CircleHelp,
+  Cloud,
+  CloudOff,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FolderCheck,
+  Info,
+  LoaderCircle,
+  Plug,
+  RefreshCw,
+  Save,
+  Unlink,
+  X,
+} from '@lucide/vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import {
+  disconnectJianguoyun,
+  extractJianguoyunError,
+  getJianguoyunStatus,
+  saveJianguoyunConfig,
+  testJianguoyunConnection,
+  type JianguoyunAuthStatus,
+  type JianguoyunConnectionCheckResult,
+} from '../api/jianguoyun'
+
+const JIANGUOYUN_PORTAL_URL = 'https://www.jianguoyun.com/'
+
+const status = ref<JianguoyunAuthStatus | null>(null)
+const checkResult = ref<JianguoyunConnectionCheckResult | null>(null)
+const loading = ref(true)
+const testing = ref(false)
+const saving = ref(false)
+const disconnecting = ref(false)
+const confirmDisconnect = ref(false)
+const showPassword = ref(false)
+const showGuideModal = ref(false)
+const errorMessage = ref('')
+const successMessage = ref('')
+
+const form = reactive({
+  serverUrl: 'https://dav.jianguoyun.com/dav/',
+  username: '',
+  appPassword: '',
+  basePath: '/我的坚果云/knowledge-interview',
+})
+
+const statusBadge = computed(() => {
+  if (status.value?.connected) {
+    return { label: '已连接', tone: 'ok' as const }
+  }
+  return { label: '未连接', tone: 'idle' as const }
+})
+
+function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(date)
+}
+
+function applyStatusToForm(data: JianguoyunAuthStatus) {
+  form.serverUrl = data.serverUrl || 'https://dav.jianguoyun.com/dav/'
+  form.username = data.username || ''
+  form.appPassword = ''
+  form.basePath = data.basePath || '/我的坚果云/knowledge-interview'
+}
+
+async function loadStatus(silent = false) {
+  if (!silent) {
+    loading.value = true
+    errorMessage.value = ''
+  }
+  try {
+    const data = await getJianguoyunStatus()
+    status.value = data
+    if (!silent) {
+      applyStatusToForm(data)
+    }
+  } catch (err) {
+    errorMessage.value = extractJianguoyunError(err, '无法获取坚果云认证状态。')
+  } finally {
+    loading.value = false
+  }
+}
+
+function buildPayload() {
+  return {
+    serverUrl: form.serverUrl.trim() || 'https://dav.jianguoyun.com/dav/',
+    username: form.username.trim(),
+    appPassword: form.appPassword.trim(),
+    basePath: form.basePath.trim() || '/我的坚果云/knowledge-interview',
+  }
+}
+
+function validateForm(requirePassword: boolean): string | null {
+  if (!form.username.trim()) {
+    return '请填写坚果云账号邮箱。'
+  }
+  if (requirePassword && !form.appPassword.trim()) {
+    return '请填写坚果云第三方应用密码（非登录密码）。'
+  }
+  return null
+}
+
+async function handleTestConnection() {
+  if (testing.value || saving.value) return
+  errorMessage.value = ''
+  successMessage.value = ''
+  const validationError = validateForm(!status.value?.hasAppPassword)
+  if (validationError) {
+    errorMessage.value = validationError
+    return
+  }
+  testing.value = true
+  try {
+    const result = await testJianguoyunConnection(buildPayload())
+    checkResult.value = result
+    successMessage.value = result.message
+    if (status.value?.connected) {
+      await loadStatus(true)
+    }
+  } catch (err) {
+    checkResult.value = null
+    errorMessage.value = extractJianguoyunError(err, '坚果云连接测试失败。')
+  } finally {
+    testing.value = false
+  }
+}
+
+async function handleSaveAndConnect() {
+  if (saving.value || testing.value) return
+  errorMessage.value = ''
+  successMessage.value = ''
+  confirmDisconnect.value = false
+  const validationError = validateForm(!status.value?.hasAppPassword)
+  if (validationError) {
+    errorMessage.value = validationError
+    return
+  }
+  saving.value = true
+  try {
+    const res = await saveJianguoyunConfig(buildPayload())
+    status.value = res.status
+    checkResult.value = res.verification
+    applyStatusToForm(res.status)
+    successMessage.value = res.verification.message || '坚果云认证成功，配置已保存到数据库。'
+  } catch (err) {
+    errorMessage.value = extractJianguoyunError(err, '保存坚果云配置失败。')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function handleDisconnect() {
+  if (disconnecting.value) return
+  disconnecting.value = true
+  errorMessage.value = ''
+  successMessage.value = ''
+  try {
+    await disconnectJianguoyun()
+    confirmDisconnect.value = false
+    checkResult.value = null
+    await loadStatus()
+    successMessage.value = '已断开坚果云连接并清除数据库中的凭据。'
+  } catch (err) {
+    errorMessage.value = extractJianguoyunError(err, '断开坚果云连接失败。')
+  } finally {
+    disconnecting.value = false
+  }
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && showGuideModal.value) {
+    showGuideModal.value = false
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
+  void loadStatus()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown)
+})
+</script>
+
+<template>
+  <section class="jgy-page">
+    <div class="jgy-card">
+      <header class="card-head">
+        <div class="head-title">
+          <span class="brand-badge" :class="`is-${statusBadge.tone}`" aria-hidden="true">
+            <Cloud v-if="status?.connected" :size="22" />
+            <CloudOff v-else :size="22" />
+          </span>
+          <div>
+            <div class="title-row">
+              <h1>坚果云 WebDAV 认证</h1>
+              <span class="status-pill" :class="`is-${statusBadge.tone}`">{{ statusBadge.label }}</span>
+            </div>
+            <p class="subtitle">通过坚果云第三方应用密码接入 WebDAV，配置持久化到数据库，保存前自动验证账号与工作目录。</p>
+          </div>
+        </div>
+        <button type="button" class="ghost-btn" :disabled="loading" @click="loadStatus()">
+          <RefreshCw :size="15" :class="{ 'is-spin': loading }" />
+          <span>刷新状态</span>
+        </button>
+      </header>
+
+      <div v-if="successMessage" class="banner is-success" role="status">
+        <CheckCircle2 :size="17" />
+        <span>{{ successMessage }}</span>
+      </div>
+      <div v-if="errorMessage" class="banner is-error" role="alert">
+        <AlertCircle :size="17" />
+        <span>{{ errorMessage }}</span>
+      </div>
+
+      <div v-if="loading && !status" class="loading-box">
+        <LoaderCircle :size="20" class="is-spin" />
+        <span>正在查询坚果云连接状态…</span>
+      </div>
+
+      <template v-else>
+        <div v-if="status?.connected" class="account-grid">
+          <div class="info-item">
+            <span class="info-label">已绑定账号</span>
+            <strong class="info-value">{{ status.username }}</strong>
+          </div>
+          <div class="info-item">
+            <span class="info-label">同步工作目录</span>
+            <strong class="info-value mono">{{ status.basePath }}</strong>
+          </div>
+          <div class="info-item">
+            <span class="info-label">最近校验通过时间</span>
+            <strong class="info-value">{{ formatDateTime(status.lastVerifiedAt) }}</strong>
+          </div>
+          <div class="info-item">
+            <span class="info-label">最近配置更新时间</span>
+            <strong class="info-value">{{ formatDateTime(status.updatedAt) }}</strong>
+          </div>
+        </div>
+
+        <div v-if="checkResult && checkResult.rootEntries.length" class="entries-box">
+          <div class="entries-head">
+            <FolderCheck :size="16" />
+            <span>检测到坚果云根目录条目（{{ checkResult.rootEntries.length }} 项）</span>
+          </div>
+          <div class="entries-chips">
+            <span v-for="item in checkResult.rootEntries" :key="item" class="entry-chip">{{ item }}</span>
+          </div>
+        </div>
+
+        <form class="config-form" @submit.prevent="handleSaveAndConnect">
+          <div class="form-field">
+            <label for="jgy-server-url">WebDAV 服务器地址 <span class="req">*</span></label>
+            <input
+              id="jgy-server-url"
+              v-model="form.serverUrl"
+              type="url"
+              placeholder="https://dav.jianguoyun.com/dav/"
+              required
+            />
+          </div>
+
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="jgy-username">坚果云账号（邮箱）<span class="req">*</span></label>
+              <input
+                id="jgy-username"
+                v-model="form.username"
+                type="text"
+                placeholder="例如：yourname@qq.com"
+                autocomplete="username"
+                required
+              />
+            </div>
+
+            <div class="form-field">
+              <div class="label-with-help">
+                <label for="jgy-app-password">
+                  第三方应用密码 <span class="req">*</span>
+                  <span v-if="status?.hasAppPassword" class="saved-tag">已保存</span>
+                </label>
+                <button
+                  type="button"
+                  class="help-icon-btn"
+                  title="如何获取坚果云第三方应用密码"
+                  aria-label="查看坚果云第三方应用密码获取教程"
+                  @click="showGuideModal = true"
+                >
+                  <CircleHelp :size="15" />
+                </button>
+              </div>
+              <div class="secret-row">
+                <input
+                  id="jgy-app-password"
+                  v-model="form.appPassword"
+                  :type="showPassword ? 'text' : 'password'"
+                  :placeholder="status?.hasAppPassword ? '已保存，留空表示沿用现有密码' : '填写在坚果云安全选项生成的应用密码'"
+                  autocomplete="new-password"
+                />
+                <button type="button" class="eye-btn" @click="showPassword = !showPassword">
+                  <EyeOff v-if="showPassword" :size="15" />
+                  <Eye v-else :size="15" />
+                  <span>{{ showPassword ? '隐藏' : '显示' }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label for="jgy-base-path">同步工作目录（不存在时保存后自动创建）</label>
+            <input
+              id="jgy-base-path"
+              v-model="form.basePath"
+              type="text"
+              placeholder="/我的坚果云/knowledge-interview"
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="action-bar">
+            <button type="submit" class="primary-btn" :disabled="saving || testing">
+              <LoaderCircle v-if="saving" :size="16" class="is-spin" />
+              <Save v-else :size="16" />
+              <span>{{ saving ? '正在验证并保存…' : status?.connected ? '验证并更新配置' : '验证并保存连接' }}</span>
+            </button>
+            <button type="button" class="secondary-btn" :disabled="testing || saving" @click="handleTestConnection">
+              <LoaderCircle v-if="testing" :size="16" class="is-spin" />
+              <Plug v-else :size="16" />
+              <span>{{ testing ? '正在测试连接…' : '仅测试连接' }}</span>
+            </button>
+            <template v-if="status?.connected">
+              <button
+                v-if="!confirmDisconnect"
+                type="button"
+                class="danger-ghost-btn"
+                @click="confirmDisconnect = true"
+              >
+                <Unlink :size="16" />
+                <span>断开连接</span>
+              </button>
+              <div v-else class="confirm-box">
+                <span>确认清除已保存的坚果云凭据？</span>
+                <button type="button" class="danger-btn" :disabled="disconnecting" @click="handleDisconnect">
+                  {{ disconnecting ? '处理中…' : '确认断开' }}
+                </button>
+                <button type="button" class="ghost-btn" :disabled="disconnecting" @click="confirmDisconnect = false">
+                  取消
+                </button>
+              </div>
+            </template>
+          </div>
+        </form>
+      </template>
+
+      <footer class="note-box">
+        <Info :size="15" />
+        <span>
+          提示：坚果云 WebDAV 必须使用「第三方应用密码」而非主登录密码；默认会在「我的坚果云」下初始化工作目录。若后端配置了
+          <code>JIANGUOYUN_ENCRYPTION_KEY</code>，应用密码将以 AES-256-GCM 加密入库。
+        </span>
+      </footer>
+    </div>
+
+    <Teleport to="body">
+      <div
+        v-if="showGuideModal"
+        class="guide-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="jgy-guide-title"
+        @click.self="showGuideModal = false"
+      >
+        <div class="guide-modal">
+          <header class="guide-header">
+            <div class="guide-title-wrap">
+              <CircleHelp :size="19" class="guide-title-icon" />
+              <h2 id="jgy-guide-title">如何获取坚果云第三方应用密码</h2>
+            </div>
+            <button type="button" class="guide-close-btn" aria-label="关闭教程" @click="showGuideModal = false">
+              <X :size="18" />
+            </button>
+          </header>
+
+          <div class="guide-body">
+            <p class="guide-intro">
+              坚果云原生支持标准 WebDAV 协议，免费版与付费版均可直接生成第三方应用密码（无需开发者资质或绑定银行卡）。
+            </p>
+
+            <ol class="guide-steps">
+              <li>
+                <strong>登录坚果云网页端</strong>
+                <p>打开坚果云官网并登录你的坚果云账号。</p>
+                <a :href="JIANGUOYUN_PORTAL_URL" target="_blank" rel="noopener noreferrer" class="guide-link-btn">
+                  <ExternalLink :size="14" />
+                  <span>前往坚果云官网</span>
+                </a>
+              </li>
+              <li>
+                <strong>进入「安全选项」</strong>
+                <p>点击页面右上角你的账户名 → 选择 <strong>【账户信息】</strong> → 切换到 <strong>【安全选项】</strong> 标签页。</p>
+              </li>
+              <li>
+                <strong>生成第三方应用密码</strong>
+                <p>
+                  找到「第三方应用管理」，点击 <strong>【添加应用密码】</strong>，应用名称填写如
+                  <code>knowledge-interview</code>，点击 <strong>【生成密码】</strong> 后复制密码并点完成。
+                </p>
+              </li>
+              <li>
+                <strong>回到本页完成验证与保存</strong>
+                <p>
+                  服务器地址保持 <code>https://dav.jianguoyun.com/dav/</code>，填入你的坚果云账号邮箱和刚刚生成的
+                  <strong>第三方应用密码</strong>，点击「验证并保存连接」即可。
+                </p>
+              </li>
+            </ol>
+          </div>
+
+          <footer class="guide-footer">
+            <button type="button" class="primary-btn" @click="showGuideModal = false">我知道了</button>
+          </footer>
+        </div>
+      </div>
+    </Teleport>
+  </section>
+</template>
+
+<style scoped>
+.jgy-page {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0 28px;
+}
+
+.jgy-card {
+  width: 100%;
+  max-width: 760px;
+  background: #ffffff;
+  border: 1px solid #dbe5f3;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.head-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.brand-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #eef4ff;
+  color: #2563eb;
+}
+.brand-badge.is-ok {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+h1 {
+  margin: 0;
+  font-size: 21px;
+  color: #0f172a;
+}
+
+.subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #64748b;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #f1f5f9;
+  color: #475569;
+}
+.status-pill.is-ok {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.banner svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.banner.is-success {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+}
+.banner.is-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+}
+
+.loading-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 36px 16px;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.info-item {
+  background: #f8fafd;
+  border: 1px solid #e6edf7;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.info-label {
+  font-size: 12px;
+  color: #64748b;
+}
+.info-value {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+  word-break: break-all;
+}
+.info-value.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+.entries-box {
+  background: #f8fafd;
+  border: 1px solid #e6edf7;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.entries-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1e293b;
+}
+.entries-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.entry-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #eef4ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.config-form {
+  border: 1px solid #dbe5f3;
+  border-radius: 12px;
+  padding: 18px;
+  background: #f8fafd;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-field label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.label-with-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.help-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #2563eb;
+  cursor: pointer;
+  transition: background 0.16s, border-color 0.16s, color 0.16s;
+}
+.help-icon-btn:hover {
+  background: #eef4ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+.req {
+  color: #dc2626;
+}
+
+.saved-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.form-field input[type='text'],
+.form-field input[type='password'],
+.form-field input[type='url'] {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  padding: 9px 11px;
+  background: #ffffff;
+  font: inherit;
+  font-size: 13.5px;
+  color: #0f172a;
+  outline: none;
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+.form-field input:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.secret-row {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #ffffff;
+}
+.secret-row:focus-within {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+.secret-row input {
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  flex: 1;
+  min-width: 0;
+}
+.eye-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  border-left: 1px solid #e2e8f0;
+  background: #f4f7fc;
+  color: #2563eb;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.eye-btn:hover {
+  background: #e8f0fe;
+}
+
+.action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.confirm-box {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  font-size: 13px;
+  color: #991b1b;
+}
+
+.primary-btn,
+.secondary-btn,
+.ghost-btn,
+.danger-ghost-btn,
+.danger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s, border-color 0.18s, box-shadow 0.18s;
+}
+
+.primary-btn {
+  border: none;
+  background: #2563eb;
+  color: #ffffff;
+}
+.primary-btn:not(:disabled):hover {
+  background: #1d4ed8;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.22);
+}
+
+.secondary-btn {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+}
+.secondary-btn:not(:disabled):hover {
+  border-color: #2563eb;
+  color: #1d4ed8;
+  background: #f8fbff;
+}
+
+.ghost-btn {
+  border: 1px solid #dbe5f3;
+  background: #f8fafd;
+  color: #334155;
+  font-weight: 500;
+}
+.ghost-btn:not(:disabled):hover {
+  background: #eef4ff;
+  color: #1d4ed8;
+}
+
+.danger-ghost-btn {
+  border: 1px solid #fecaca;
+  background: #ffffff;
+  color: #b91c1c;
+}
+.danger-ghost-btn:not(:disabled):hover {
+  background: #fef2f2;
+}
+
+.danger-btn {
+  border: none;
+  background: #dc2626;
+  color: #ffffff;
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+.danger-btn:not(:disabled):hover {
+  background: #b91c1c;
+}
+
+button:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.note-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: #f4f7fc;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.note-box svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #647da2;
+}
+.note-box code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #e2e8f0;
+  color: #0f172a;
+  font-size: 11.5px;
+}
+
+.guide-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.guide-modal {
+  width: 100%;
+  max-width: 540px;
+  max-height: min(86vh, 680px);
+  background: #ffffff;
+  border: 1px solid #dbe5f3;
+  border-radius: 16px;
+  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.18);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.guide-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e6edf7;
+  background: #f8fafd;
+}
+.guide-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.guide-title-icon {
+  color: #2563eb;
+  flex-shrink: 0;
+}
+.guide-header h2 {
+  margin: 0;
+  font-size: 16px;
+  color: #0f172a;
+}
+.guide-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+.guide-close-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+.guide-body {
+  padding: 18px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.guide-intro {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.guide-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: #0f172a;
+  font-size: 13.5px;
+}
+.guide-steps li p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #475569;
+}
+.guide-steps code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #0f172a;
+  font-size: 12px;
+}
+.guide-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #eef4ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.guide-link-btn:hover {
+  background: #dbeafe;
+}
+.guide-footer {
+  padding: 12px 20px;
+  border-top: 1px solid #e6edf7;
+  display: flex;
+  justify-content: flex-end;
+  background: #f8fafd;
+}
+
+.is-spin {
+  animation: jgy-spin 1s linear infinite;
+}
+@keyframes jgy-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 640px) {
+  .jgy-card {
+    padding: 18px 16px;
+  }
+  .account-grid,
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-spin {
+    animation: none;
+  }
+}
+</style>
