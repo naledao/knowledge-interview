@@ -1,6 +1,6 @@
-# Knowledge Interview · 知识库
+# Personal Knowledge Base · 个人通用知识库
 
-一个面向个人知识管理、面试复习和日常学习的知识库系统，支持 Web、Android 客户端以及 MCP 接入，帮助用户持续积累、整理、检索和复习知识。
+一个面向个人学习、工作和日常生活的通用知识库系统，支持 Web、Android 客户端以及 MCP 接入，提供知识收集、分类整理、检索、复习与备份能力，帮助用户构建可持续积累的个人知识体系。
 
 ![Java](docs/assets/badges/java.svg)
 ![Spring Boot](docs/assets/badges/spring-boot.svg)
@@ -15,7 +15,7 @@
 | --- | --- |
 | 知识管理 | 通过分类、主题、知识条目和标签组织知识 |
 | 知识检索 | 支持关键词搜索、热门搜索关键词管理 |
-| 学习复习 | 支持随机抽题，辅助面试准备和日常复习 |
+| 学习复习 | 支持随机抽题，辅助知识巩固和日常学习 |
 | 内容展示 | 支持 Markdown 内容渲染与代码高亮 |
 | MCP 接入 | 为 AI 助手提供知识分类、主题、条目、标签、搜索及备份相关工具 |
 | 数据备份 | 集成坚果云授权、文件管理和数据库备份功能 |
@@ -55,7 +55,7 @@ flowchart TD
 ## 项目结构
 
 ```text
-knowledge-interview/
+personal-knowledge-base/
 ├── backend/                 # Spring Boot 后端
 │   ├── src/main/java/        # 业务源码及 DDD 分层实现
 │   ├── src/main/resources/   # 应用配置、数据库迁移及 AI 提示词
