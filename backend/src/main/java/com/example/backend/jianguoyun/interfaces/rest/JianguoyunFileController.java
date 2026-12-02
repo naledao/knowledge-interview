@@ -56,6 +56,7 @@ public class JianguoyunFileController {
             case FILE_ALREADY_EXISTS -> HttpStatus.CONFLICT;
             case BACKUP_EXPORT_FAILED -> HttpStatus.INTERNAL_SERVER_ERROR;
             case WEBDAV_ERROR -> HttpStatus.BAD_GATEWAY;
+            case BACKUP_BUSY -> HttpStatus.TOO_MANY_REQUESTS;
         };
         ProblemDetail detail = ProblemDetail.forStatusAndDetail(status, ex.getMessage());
         detail.setProperty("errorCode", ex.errorCode().name());

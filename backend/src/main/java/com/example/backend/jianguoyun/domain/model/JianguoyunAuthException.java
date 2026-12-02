@@ -21,7 +21,9 @@ public class JianguoyunAuthException extends RuntimeException {
         /** 数据库备份导出失败（500）。 */
         BACKUP_EXPORT_FAILED,
         /** 请求坚果云 WebDAV 服务失败。 */
-        WEBDAV_ERROR
+        WEBDAV_ERROR,
+        /** 备份任务排队已满，暂时无法接收新的备份任务。 */
+        BACKUP_BUSY
     }
 
     public JianguoyunAuthException(ErrorCode errorCode, String message) {
