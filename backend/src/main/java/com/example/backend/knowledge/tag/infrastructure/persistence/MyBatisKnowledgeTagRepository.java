@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.stereotype.Repository;
 
 /** 知识标签仓储 MyBatis 实现。 */
@@ -32,6 +33,39 @@ public class MyBatisKnowledgeTagRepository implements KnowledgeTagRepository {
             grouped.computeIfAbsent(row.getEntryId(), key -> new ArrayList<>()).add(row.getTagName());
         }
         return grouped;
+    }
+
+    @Override
+    public Optional<KnowledgeTag> findById(long id) {
+        return Optional.ofNullable(mapper.findWithCountById(id)).map(KnowledgeTagRow::toDomain);
+    }
+
+    @Override
+    public Optional<KnowledgeTag> findByName(String name) {
+        return Optional.ofNullable(mapper.findWithCountByName(name)).map(KnowledgeTagRow::toDomain);
+    }
+
+    @Override
+    public KnowledgeTag create(String name, String color) {
+        mapper.insertTag(name, color);
+        return findByName(name).orElseThrow(() -> new IllegalStateException("标签创建失败: " + name));
+    }
+
+    @Override
+    public void update(long id, String name, String color) {
+        mapper.updateTag(id, name, color);
+    }
+
+    @Override
+    public void deleteById(long id) {
+        mapper.deleteTagById(id);
+    }
+
+    @Override
+    public void mergeInto(long sourceId, long targetId) {
+        // 先迁移关联（INSERT IGNORE 自动去重），再删除源标签，其残留关联由外键级联清理
+        mapper.moveEntryTags(sourceId, targetId);
+        mapper.deleteTagById(sourceId);
     }
 
     @Override
