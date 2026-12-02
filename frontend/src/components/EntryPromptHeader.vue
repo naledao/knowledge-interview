@@ -11,6 +11,7 @@ import {
   Link2,
   Pin,
   Star,
+  Tag,
 } from '@lucide/vue'
 import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
@@ -43,6 +44,14 @@ const emit = defineEmits<{
 
 const parsed = computed(() => parseQuestionPrompt(props.question.questionText))
 const isLongMode = computed(() => parsed.value.mode === 'long')
+
+/** 按名称哈希取色，同名标签颜色一致。 */
+const TAG_TONE_COUNT = 6
+function tagTone(name: string): string {
+  let hash = 0
+  for (const ch of name) hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) >>> 0
+  return `tone-${hash % TAG_TONE_COUNT}`
+}
 
 const mobileBackTo = computed(() => {
   if (props.topic) return `/topics/${props.topic.id}`
@@ -385,13 +394,16 @@ onUnmounted(() => {
       <p v-if="question.summary" class="entry-summary-note">{{ question.summary }}</p>
 
       <div v-if="question.tags?.length || question.sourceUrl" class="entry-bottom-meta">
-        <div v-if="question.tags?.length" class="entry-tag-list">
+        <div v-if="question.tags?.length" class="entry-tag-list" role="list" aria-label="标签">
+          <Tag :size="14" class="entry-tag-icon" aria-hidden="true" />
           <RouterLink
             v-for="tag in question.tags"
             :key="tag"
+            role="listitem"
             class="entry-tag-pill"
+            :class="tagTone(tag)"
             :to="{ name: 'search', query: { tag } }"
-          ># {{ tag }}</RouterLink>
+          ><span class="tag-hash" aria-hidden="true">#</span>{{ tag }}</RouterLink>
         </div>
         <a
           v-if="question.sourceUrl"
@@ -740,26 +752,44 @@ onUnmounted(() => {
   gap: 8px;
   margin-top: 10px;
 }
+/* 标签行：按名称着色的胶囊 */
 .entry-tag-list {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+  min-width: 0;
 }
+.entry-tag-icon { flex-shrink: 0; color: #94a3b8; }
 .entry-tag-pill {
+  --tag-bg: #eff6ff;
+  --tag-fg: #1d4ed8;
+  --tag-bd: #dbeafe;
   display: inline-flex;
   align-items: center;
-  padding: 2px 9px;
+  max-width: 100%;
+  padding: 3px 11px;
+  border: 1px solid var(--tag-bd);
   border-radius: 999px;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: 12px;
+  background: var(--tag-bg);
+  color: var(--tag-fg);
+  font-size: 12.5px;
   font-weight: 600;
+  line-height: 1.5;
   text-decoration: none;
-  transition: background .15s ease, color .15s ease;
+  overflow-wrap: anywhere;
+  transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
 }
+.entry-tag-pill .tag-hash { margin-right: 1px; opacity: .55; }
+.entry-tag-pill.tone-1 { --tag-bg: #ecfdf5; --tag-fg: #047857; --tag-bd: #d1fae5; }
+.entry-tag-pill.tone-2 { --tag-bg: #fffbeb; --tag-fg: #b45309; --tag-bd: #fde68a; }
+.entry-tag-pill.tone-3 { --tag-bg: #f5f3ff; --tag-fg: #6d28d9; --tag-bd: #ddd6fe; }
+.entry-tag-pill.tone-4 { --tag-bg: #fff1f2; --tag-fg: #be123c; --tag-bd: #fecdd3; }
+.entry-tag-pill.tone-5 { --tag-bg: #ecfeff; --tag-fg: #0e7490; --tag-bd: #a5f3fc; }
 .entry-tag-pill:hover {
-  background: #eff6ff;
-  color: #1d4ed8;
+  transform: translateY(-1px);
+  border-color: var(--tag-fg);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, .08);
   text-decoration: none;
 }
 .entry-source-link {
@@ -830,6 +860,7 @@ onUnmounted(() => {
 @media (prefers-reduced-motion: reduce) {
   .prompt-body-viewport,
   .icon-action-btn,
+  .entry-tag-pill,
   .prompt-collapse-btn {
     transition: none;
   }
