@@ -297,8 +297,8 @@ onUnmounted(() => {
       <!-- 题干固定区：滚动正文时吸附在顶部栏下方 -->
       <div ref="stemRef" class="entry-stem-sticky">
         <!-- 模式 A：短标题 -->
-        <div v-if="!isLongMode" class="entry-short-wrap">
-          <h1 ref="shortTitleRef" class="entry-short-title" :class="{ 'is-clamped': shortCollapsible && !isExpanded }">
+        <div v-if="!isLongMode" class="entry-short-wrap" :class="{ 'is-collapsed': shortCollapsible && !isExpanded }">
+          <h1 v-show="!shortCollapsible || isExpanded" ref="shortTitleRef" class="entry-short-title">
           <template v-for="(seg, idx) in parsed.blocks[0]?.kind === 'paragraph' ? parsed.blocks[0].segments : []" :key="idx">
             <code v-if="seg.kind === 'code'" class="prompt-code">{{ seg.text }}</code>
             <strong v-else-if="seg.kind === 'strong'" class="prompt-strong">{{ seg.text }}</strong>
@@ -561,13 +561,9 @@ onUnmounted(() => {
   overflow-wrap: anywhere;
 }
 
-/* 短标题超过 2 行时的收起态与切换按钮 */
-.entry-short-title.is-clamped {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
+/* 短标题收起态：题干完全隐藏，只保留切换按钮 */
+.entry-short-wrap.is-collapsed .short-title-toggle {
+  margin-top: 0;
 }
 .short-title-toggle {
   display: inline-flex;
