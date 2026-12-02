@@ -9,6 +9,13 @@
 ![Android](docs/assets/badges/android.svg)
 ![MCP](docs/assets/badges/mcp.svg)
 
+> [!NOTE]
+> **Developed entirely with Web2Term**
+>
+> 本项目全程使用 [Web2Term](https://github.com/naledao/Web2Term) 进行 AI 协作开发，从需求分析、架构设计、代码实现到测试调试与版本管理，均通过自然语言交互与终端操作完成。
+>
+> [GitHub 开源仓库](https://github.com/naledao/Web2Term) · [官方网站](https://web2term.kangnasi.xyz/)
+
 ## 核心功能
 
 | 功能 | 说明 |
