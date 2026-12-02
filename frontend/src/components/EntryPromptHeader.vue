@@ -70,7 +70,16 @@ const viewportStyle = computed(() => {
   return { maxHeight: '0px' }
 })
 
+const shortTitleRef = ref<HTMLElement | null>(null)
+const shortCollapsible = ref(false)
+
+/** 短标题同样默认提供收起/展开，不再区分长短题干。 */
+function measureShortTitle() {
+  shortCollapsible.value = !isLongMode.value && !!shortTitleRef.value
+}
+
 function measurePromptHeight() {
+  measureShortTitle()
   if (!isLongMode.value || !innerRef.value) {
     measuredHeight.value = 0
     return
@@ -288,13 +297,19 @@ onUnmounted(() => {
       <!-- 题干固定区：滚动正文时吸附在顶部栏下方 -->
       <div ref="stemRef" class="entry-stem-sticky">
         <!-- 模式 A：短标题 -->
-        <h1 v-if="!isLongMode" class="entry-short-title">
+        <div v-if="!isLongMode" class="entry-short-wrap">
+          <h1 ref="shortTitleRef" class="entry-short-title" :class="{ 'is-clamped': shortCollapsible && !isExpanded }">
           <template v-for="(seg, idx) in parsed.blocks[0]?.kind === 'paragraph' ? parsed.blocks[0].segments : []" :key="idx">
             <code v-if="seg.kind === 'code'" class="prompt-code">{{ seg.text }}</code>
             <strong v-else-if="seg.kind === 'strong'" class="prompt-strong">{{ seg.text }}</strong>
             <template v-else>{{ seg.text }}</template>
           </template>
         </h1>
+          <button v-if="shortCollapsible" type="button" class="short-title-toggle" :aria-expanded="isExpanded" @click="isExpanded = !isExpanded">
+            <template v-if="isExpanded">收起题干 <ChevronUp :size="13" aria-hidden="true" /></template>
+            <template v-else>展开题干 <ChevronDown :size="13" aria-hidden="true" /></template>
+          </button>
+        </div>
 
         <!-- 模式 B：长场景 / 结构化题干 Callout -->
         <div
@@ -544,6 +559,35 @@ onUnmounted(() => {
   color: #0f172a;
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
+}
+
+/* 短标题超过 2 行时的收起态与切换按钮 */
+.entry-short-title.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.short-title-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 6px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #475569;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.short-title-toggle:hover {
+  background: #e2e8f0;
+  color: #1d4ed8;
 }
 
 /* 模式 B：长场景 / 结构化题干 Callout */
