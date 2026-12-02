@@ -1,0 +1,235 @@
+# Knowledge Interview · 知识库
+
+一个面向个人知识管理、面试复习和日常学习的知识库系统，支持 Web、Android 客户端以及 MCP 接入，帮助用户持续积累、整理、检索和复习知识。
+
+![Java](docs/assets/badges/java.svg)
+![Spring Boot](docs/assets/badges/spring-boot.svg)
+![Vue](docs/assets/badges/vue.svg)
+![TypeScript](docs/assets/badges/typescript.svg)
+![Android](docs/assets/badges/android.svg)
+![MCP](docs/assets/badges/mcp.svg)
+
+## 核心功能
+
+| 功能 | 说明 |
+| --- | --- |
+| 知识管理 | 通过分类、主题、知识条目和标签组织知识 |
+| 知识检索 | 支持关键词搜索、热门搜索关键词管理 |
+| 学习复习 | 支持随机抽题，辅助面试准备和日常复习 |
+| 内容展示 | 支持 Markdown 内容渲染与代码高亮 |
+| MCP 接入 | 为 AI 助手提供知识分类、主题、条目、标签、搜索及备份相关工具 |
+| 数据备份 | 集成坚果云授权、文件管理和数据库备份功能 |
+| Android 客户端 | 提供移动端访问、AI 交互、手写笔批注及应用更新相关功能 |
+| 访问控制 | 通过 API Key 保护受限接口 |
+| 自动部署 | 基于 GitHub Actions 完成构建、发布及服务器部署 |
+
+## 系统架构
+
+```mermaid
+flowchart TD
+    Web[Web 客户端] --> API[Spring Boot REST API]
+    Android[Android 客户端] --> API
+    AI[支持 MCP 的 AI 助手] --> MCP[MCP Server]
+    API --> App[应用层 Application]
+    MCP --> App
+    App --> Domain[领域层 Domain]
+    App --> Infra[基础设施层 Infrastructure]
+    Infra --> MySQL[(MySQL)]
+    Infra --> Cloud[坚果云]
+```
+
+后端采用领域驱动设计（DDD），按业务模块组织代码，并通过应用层、领域层、基础设施层及接口适配层划分职责。
+
+## 技术栈
+
+| 模块 | 技术 |
+| --- | --- |
+| 后端 | Java 17、Spring Boot 4.0.9、Spring Security、Spring AI 2.0.2 |
+| 数据访问 | MyBatis 4.0.1、PageHelper、HikariCP |
+| 数据库 | MySQL、Flyway |
+| 前端 | Vue 3、TypeScript、Vite、Pinia、Vue Router、Axios |
+| UI 与内容渲染 | Nuxt UI、Tailwind CSS、Markdown-it、Highlight.js |
+| Android | Java、Android WebView、AndroidX WebKit、Gradle |
+| 构建与部署 | Maven、npm、GitHub Actions、SSH、rsync |
+
+## 项目结构
+
+```text
+knowledge-interview/
+├── backend/                 # Spring Boot 后端
+│   ├── src/main/java/        # 业务源码及 DDD 分层实现
+│   ├── src/main/resources/   # 应用配置、数据库迁移及 AI 提示词
+│   ├── src/test/             # 后端测试
+│   └── pom.xml              # Maven 构建配置
+├── frontend/                # Vue Web 前端
+│   ├── src/api/              # API 请求封装
+│   ├── src/views/            # 业务页面
+│   ├── src/router/           # 路由管理
+│   └── src/composables/      # 可复用组合式逻辑
+├── Android/                 # Android 客户端
+├── docs/                    # 功能设计与重构方案
+├── .github/                 # CI/CD 工作流及部署脚本
+└── README.md
+```
+
+## 快速开始
+
+### 1. 环境准备
+
+- JDK 17
+- Node.js 22（与 CI 构建环境一致）及 npm
+- MySQL 数据库
+- Maven（也可使用项目自带的 Maven Wrapper）
+- Android SDK 34（仅构建 Android 客户端时需要）
+
+### 2. 配置环境变量
+
+在仓库根目录创建 `.env` 文件。以下为本地开发配置示例，请根据实际环境修改：
+
+```dotenv
+MYSQL_URL=jdbc:mysql://127.0.0.1:3306/knowledge_interview
+MYSQL_USERNAME=root
+MYSQL_PASSWORD=your_database_password
+MCP_API_KEY=your_random_api_key
+```
+
+提前创建与 `MYSQL_URL` 对应的数据库。后端通过 Flyway 管理数据库表结构和版本迁移。
+
+| 配置项 | 用途 |
+| --- | --- |
+| `MYSQL_URL` | MySQL JDBC 连接地址 |
+| `MYSQL_USERNAME` | 数据库用户名 |
+| `MYSQL_PASSWORD` | 数据库密码 |
+| `MCP_API_KEY` | 接口认证密钥 |
+| `MCP_SERVER_PROTOCOL` | MCP 服务协议，配置文件默认值为 `STATELESS` |
+| `JIANGUOYUN_ENCRYPTION_KEY` | 坚果云授权信息相关加密配置 |
+| `GITHUB_RELEASE_TOKEN` | GitHub Release 访问相关配置 |
+
+完整配置项及默认值请参阅 [application.yaml](backend/src/main/resources/application.yaml)。按需配置坚果云和应用更新相关参数。
+
+> 不要将真实密码、API Key、访问令牌或 `.env` 文件提交到 Git 仓库。
+
+### 3. 启动 Web 前端
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+默认开发访问地址：`http://localhost:5173`（以 Vite 实际输出为准）。
+
+Vite 会将 `/api` 请求代理至 `http://127.0.0.1:8080`，可通过 `VITE_BACKEND_TARGET` 修改后端地址。
+
+### 4. 启动后端
+
+在另一个终端中，从仓库根目录执行：
+
+Windows PowerShell：
+
+```powershell
+cd backend
+.\mvnw.cmd -Dexec.skip=true spring-boot:run
+```
+
+Linux / macOS：
+
+```bash
+cd backend
+./mvnw -Dexec.skip=true spring-boot:run
+```
+
+后端默认访问地址为 `http://localhost:8080`。打开 Web 前端后，按照页面提示输入配置好的 API Key。
+
+## MCP 接入
+
+项目基于 Spring AI 提供 MCP Server，允许兼容 MCP 的 AI 客户端调用知识库相关工具。
+
+主要工具覆盖以下业务：
+
+- 知识分类与主题管理
+- 知识条目管理
+- 标签管理与知识搜索
+- 坚果云数据库备份
+
+接入时需确保后端服务可访问，并根据实际 MCP 服务协议、接口地址和认证配置设置客户端。
+
+工具定义位于后端各业务模块的 `*Tools.java` 文件中，可结合 [知识整理提示词](backend/src/main/resources/prompts/knowledge-organize.md) 使用。
+
+## Android 客户端
+
+Android 项目位于 `Android/` 目录，最低支持 Android 7.0（API 24），编译及目标 SDK 为 API 34。
+
+可使用 Android Studio 打开该目录进行开发，也可以通过 Gradle Wrapper 构建 Debug APK。
+
+Windows PowerShell：
+
+```powershell
+cd Android
+.\gradlew.bat assembleDebug
+```
+
+APK 输出路径：
+
+```text
+Android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+项目同时提供 `Android/run-android.ps1`，用于 Windows 下的模拟器启动与应用运行，使用前需准备脚本要求的 Android SDK 和 AVD 环境。
+
+## 测试与生产构建
+
+### 后端测试
+
+在 `backend/` 目录执行：
+
+```powershell
+.\mvnw.cmd -Dexec.skip=true test
+```
+
+### 生产构建
+
+在仓库根目录执行以下命令，先构建前端，再将前端产物嵌入 Spring Boot JAR：
+
+```powershell
+cd frontend
+npm ci
+npm run build
+cd ../backend
+.\mvnw.cmd -Dexec.skip=true package
+```
+
+构建产物：`backend/target/backend-0.0.1-SNAPSHOT.jar`。
+
+启动生产服务：
+
+```bash
+java -jar target/backend-0.0.1-SNAPSHOT.jar
+```
+
+生产环境由 Spring Boot 统一托管 Web 静态资源及后端接口，无需单独运行 Vite 服务。Linux / macOS 可将 `mvnw.cmd` 替换为 `./mvnw`。
+
+## 自动部署
+
+项目通过 GitHub Actions 在 `main` 分支更新后触发自动部署，也支持手动触发。
+
+部署流程包括前后端构建、JAR 打包、SSH 与 rsync 增量上传、SHA-256 校验、应用重启、健康检查以及失败时尝试回滚。
+
+详细配置参见 [GitHub Actions 自动部署说明](.github/DEPLOYMENT.md)。
+
+Android 发布流程参见 [Android Release 工作流](.github/workflows/android-release.yml)。
+
+## 开发约定
+
+- 后端遵循 DDD 分层设计，业务逻辑按领域模块组织，代码使用中文注释说明关键逻辑。
+- 数据库结构变更通过新增 Flyway 迁移脚本管理，避免随意修改已执行的迁移文件。
+- 前端保持界面简洁，解释性内容通过点击问号图标按需展示。
+- 敏感配置通过环境变量管理，不写入版本控制。
+
+## 相关文档
+
+- [通用知识库重构方案](docs/general-knowledge-base-refactor-plan.md)
+- [知识条目详情页设计方案](docs/entry-detail-ui-redesign-plan.md)
+- [紧凑布局设计方案](docs/compact-layout-design-plan.md)
+- [Android 手写笔模式设计方案](docs/android-stylus-mode-design-plan.md)
+- [Android 动效设计方案](docs/android-motion-design-plan.md)
