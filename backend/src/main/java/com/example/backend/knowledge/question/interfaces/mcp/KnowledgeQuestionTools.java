@@ -29,7 +29,7 @@ public class KnowledgeQuestionTools {
     }
 
     /** 在指定专题下创建知识条目，支持笔记、自测问答、实践指南与速查清单。 */
-    @McpTool(name = "create_knowledge_question", description = "在已有专题下创建知识条目；questionText保存标题或提问，answerText保存浅色主题的 HTML/CSS/JS 正文内容，可选传 entryType(note/qa/guide/cheatsheet)、summary、sourceUrl 和 tags；创建前先检查重复条目")
+    @McpTool(name = "create_knowledge_question", description = "在已有专题下创建知识条目；questionText保存标题或提问，answerText保存浅色主题的 HTML/CSS/JS 正文内容，可选传 entryType(note/qa/guide/cheatsheet)、summary、sourceUrl，但必须传入 1–4 个 tags；创建前先检查重复条目")
     public KnowledgeQuestion create(
             @McpToolParam(description = "所属专题ID", required = true) long topicId,
             @McpToolParam(description = "条目标题或具体问题", required = true) String questionText,
@@ -38,7 +38,7 @@ public class KnowledgeQuestionTools {
             @McpToolParam(description = "条目类型：note(知识笔记，默认)、qa(自测问答)、guide(实践指南/踩坑)、cheatsheet(速查清单)，可选", required = false) String entryType,
             @McpToolParam(description = "简短摘要，最多500字符，用于列表卡片与搜索预览，可选", required = false) String summary,
             @McpToolParam(description = "知识来源链接（官方文档、博客或论文出处），可选", required = false) String sourceUrl,
-            @McpToolParam(description = "关联标签名称列表（如 ['高频', '速查']），缺失标签会自动创建，可选", required = false) List<String> tags) {
+            @McpToolParam(description = "关联标签名称列表（如 ['高频', '速查']），新建条目应传 1–4 个，缺失标签会自动创建", required = false) List<String> tags) {
         McpHtmlAnswerValidator.validate(answerText);
         return service.create(topicId, questionText, answerText, entryType, summary, sourceUrl, tags, sortOrder);
     }
