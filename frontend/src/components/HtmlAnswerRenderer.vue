@@ -13,7 +13,10 @@ export interface TocHeading {
  * 不使用 allow-same-origin，隔离主页面 Cookie、localStorage 和 API Key。
  * CSP 禁止外部资源和网络连接，仅允许内联脚本与样式。
  */
-const props = defineProps<{ source: string }>()
+const props = withDefaults(defineProps<{ source: string; frameTitle?: string; enableToc?: boolean }>(), {
+  frameTitle: '交互式知识内容',
+  enableToc: true,
+})
 const emit = defineEmits<{ headings: [items: TocHeading[]]; layout: [] }>()
 const iframeRef = ref<HTMLIFrameElement | null>(null)
 const frameHeight = ref(1)
@@ -36,7 +39,7 @@ const parsedDoc = computed(() => {
 
   const headings: TocHeading[] = []
   let seq = 0
-  parsed.body.querySelectorAll('h1, h2, h3').forEach((el) => {
+  if (props.enableToc) parsed.body.querySelectorAll('h1, h2, h3').forEach((el) => {
     const text = (el.textContent || '').replace(/\s+/g, ' ').trim()
     if (!text) return
     const id = `toc-h-${++seq}`
@@ -51,7 +54,7 @@ const parsedDoc = computed(() => {
     .join('')
   const lang = escapeAttribute(parsed.documentElement.getAttribute('lang') || 'zh-CN')
   const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
-  const bridgeScript = `<script>(function(){var raf=0;function send(){if(raf)return;raf=requestAnimationFrame(function(){raf=0;var doc=document.documentElement,body=document.body;var height=Math.ceil(Math.max(doc.scrollHeight,body.scrollHeight,body.offsetHeight,body.getBoundingClientRect().height));parent.postMessage({type:'${MESSAGE_TYPE}',height:height},'*')})}window.addEventListener('message',function(e){if(e.data&&e.data.type==='${TOPS_REQ_TYPE}'){var tops={};document.querySelectorAll('[data-toc-id]').forEach(function(n){tops[n.getAttribute('data-toc-id')]=Math.round(n.getBoundingClientRect().top+(window.pageYOffset||0))});parent.postMessage({type:'${TOPS_RES_TYPE}',tops:tops},'*');return}if(!e.data||e.data.type!=='${SCROLL_REQ_TYPE}')return;var target=document.querySelector('[data-toc-id="'+String(e.data.id).replace(/[^a-zA-Z0-9_-]/g,'')+'"]');if(target){var top=Math.round(target.getBoundingClientRect().top);parent.postMessage({type:'${SCROLL_RES_TYPE}',top:top},'*')}});function init(){send();if('ResizeObserver' in window){var observer=new ResizeObserver(send);observer.observe(document.body);observer.observe(document.documentElement)}if('MutationObserver' in window){new MutationObserver(send).observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true})}window.addEventListener('load',send);window.addEventListener('resize',send);if(document.fonts){document.fonts.ready.then(send)}setTimeout(send,100)}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',init,{once:true})}else{init()}})();<\/script>`
+  const bridgeScript = `<script>(function(){var raf=0;function send(){if(raf)return;raf=setTimeout(function(){raf=0;var body=document.body;var rect=body.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(body);var contentRect=range.getBoundingClientRect();var height=Math.ceil(Math.max(body.offsetHeight,rect.bottom,contentRect.bottom,body.scrollHeight>window.innerHeight?body.scrollHeight:0)+Math.max(0,parseFloat(getComputedStyle(body).marginBottom)||0));parent.postMessage({type:'${MESSAGE_TYPE}',height:height},'*')},16)}window.addEventListener('message',function(e){if(e.data&&e.data.type==='${TOPS_REQ_TYPE}'){var tops={};document.querySelectorAll('[data-toc-id]').forEach(function(n){tops[n.getAttribute('data-toc-id')]=Math.round(n.getBoundingClientRect().top+(window.pageYOffset||0))});parent.postMessage({type:'${TOPS_RES_TYPE}',tops:tops},'*');return}if(!e.data||e.data.type!=='${SCROLL_REQ_TYPE}')return;var target=document.querySelector('[data-toc-id="'+String(e.data.id).replace(/[^a-zA-Z0-9_-]/g,'')+'"]');if(target){var top=Math.round(target.getBoundingClientRect().top);parent.postMessage({type:'${SCROLL_RES_TYPE}',top:top},'*')}});function init(){send();if('ResizeObserver' in window){var observer=new ResizeObserver(send);observer.observe(document.body);observer.observe(document.documentElement)}if('MutationObserver' in window){new MutationObserver(send).observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true})}window.addEventListener('load',send);window.addEventListener('resize',send);if(document.fonts){document.fonts.ready.then(send)}setTimeout(send,100)}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',init,{once:true})}else{init()}})();<\/script>`
   const html = `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>*,*::before,*::after{box-sizing:border-box}html{overflow-x:hidden}body{margin:0;padding:0;min-width:0;overflow-wrap:anywhere;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;line-height:1.7;color:#1e293b}img,video,svg,canvas{max-width:100%}pre{max-width:100%;overflow:auto}</style>${bridgeScript}${parsed.head.innerHTML}<style>html,body{overflow:hidden!important}</style></head><body${bodyAttributes}>${parsed.body.innerHTML}</body></html>`
   return { html, headings }
 })
@@ -97,8 +100,9 @@ function handleMessage(event: MessageEvent) {
   if (!data) return
   if (data.type === MESSAGE_TYPE && typeof data.height === 'number' && Number.isFinite(data.height)) {
     frameHeight.value = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.ceil(data.height)))
-    scheduleTops()
+    if (props.enableToc) scheduleTops()
   } else if (data.type === TOPS_RES_TYPE && data.tops && typeof data.tops === 'object') {
+    if (!props.enableToc) return
     const next: Record<string, number> = {}
     for (const [key, value] of Object.entries(data.tops as Record<string, unknown>)) {
       if (typeof value === 'number' && Number.isFinite(value)) next[key] = value
@@ -106,6 +110,7 @@ function handleMessage(event: MessageEvent) {
     headingTops = next
     emit('layout')
   } else if (data.type === SCROLL_RES_TYPE && typeof data.top === 'number' && Number.isFinite(data.top)) {
+    if (!props.enableToc) return
     const frameTop = iframeRef.value.getBoundingClientRect().top + window.scrollY
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     window.scrollTo({ top: Math.max(0, frameTop + data.top - 84 - entryStemOffset()), behavior: reduceMotion ? 'auto' : 'smooth' })
@@ -133,7 +138,7 @@ onUnmounted(() => {
       sandbox="allow-scripts"
       scrolling="no"
       referrerpolicy="no-referrer"
-      title="交互式知识内容"
+      :title="frameTitle"
     ></iframe>
   </div>
 </template>

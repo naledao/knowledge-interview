@@ -193,7 +193,7 @@ function copyEntryLink() {
 
 function copyEntryContent() {
   if (!question.value) return
-  const text = `# ${question.value.questionText}
+  const text = `# ${isHtmlAnswer(question.value.questionText) ? formatPromptPreview(question.value.questionText) : question.value.questionText}
 
 ${answerText.value}`
   void copyText(text, 'content')

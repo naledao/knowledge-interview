@@ -22,6 +22,8 @@ import {
   type KnowledgeTopic,
 } from '../api/knowledge'
 import { parseQuestionPrompt } from '../utils/questionPrompt'
+import { isHtmlAnswer } from '../utils/answerFormat'
+import HtmlAnswerRenderer from './HtmlAnswerRenderer.vue'
 import { clearEntryStemHeight, setEntryStemHeight } from '../utils/entryStem'
 
 const props = defineProps<{
@@ -42,8 +44,10 @@ const emit = defineEmits<{
   (e: 'copy-content'): void
 }>()
 
-const parsed = computed(() => parseQuestionPrompt(props.question.questionText))
-const isLongMode = computed(() => parsed.value.mode === 'long')
+const promptIsHtml = computed(() => isHtmlAnswer(props.question.questionText))
+const summaryIsHtml = computed(() => isHtmlAnswer(props.question.summary ?? ''))
+const parsed = computed(() => parseQuestionPrompt(promptIsHtml.value ? '' : props.question.questionText))
+const isLongMode = computed(() => promptIsHtml.value || parsed.value.mode === 'long')
 
 /** 按名称哈希取色，同名标签颜色一致。 */
 const TAG_TONE_COUNT = 6
@@ -326,8 +330,10 @@ onUnmounted(() => {
           class="entry-prompt-callout"
           :class="[`accent-${entryType}`, { 'is-collapsible': needsCollapse, 'is-expanded': isExpanded }]"
         >
-          <div class="prompt-body-viewport" :style="viewportStyle" :aria-hidden="needsCollapse && !isExpanded">
+          <div class="prompt-body-viewport" :style="viewportStyle" :aria-hidden="needsCollapse && !isExpanded" :inert="needsCollapse && !isExpanded">
             <div ref="innerRef" class="prompt-body-inner">
+              <HtmlAnswerRenderer v-if="promptIsHtml" :source="question.questionText" frame-title="交互式题干" :enable-toc="false" />
+              <template v-else>
               <h1 v-if="parsed.leadTitle" class="prompt-lead-title">
                 <template v-for="(seg, idx) in parsed.leadTitle" :key="idx">
                   <code v-if="seg.kind === 'code'" class="prompt-code">{{ seg.text }}</code>
@@ -371,6 +377,7 @@ onUnmounted(() => {
                   </li>
                 </ul>
               </template>
+              </template>
             </div>
           </div>
 
@@ -391,7 +398,10 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <p v-if="question.summary" class="entry-summary-note">{{ question.summary }}</p>
+      <div v-if="question.summary" class="entry-summary-note">
+        <HtmlAnswerRenderer v-if="summaryIsHtml" :source="question.summary" frame-title="交互式摘要" :enable-toc="false" />
+        <template v-else>{{ question.summary }}</template>
+      </div>
 
       <div v-if="question.tags?.length || question.sourceUrl" class="entry-bottom-meta">
         <div v-if="question.tags?.length" class="entry-tag-list" role="list" aria-label="标签">

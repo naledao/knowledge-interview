@@ -171,7 +171,7 @@ watch(() => route.params.id, () => { void loadTopic(true) }, { immediate: true }
                   <span v-if="question.starred" class="entry-flag flag-star"><Star :size="11" aria-hidden="true" />星标</span>
                 </span>
                 <strong>{{ formatPromptPreview(question.questionText) }}</strong>
-                <span v-if="question.summary" class="entry-summary">{{ question.summary }}</span>
+                <span v-if="question.summary" class="entry-summary">{{ formatPromptPreview(question.summary) }}</span>
                 <span v-if="question.tags?.length" class="entry-tags">
                   <span v-for="tag in question.tags" :key="tag" class="entry-tag"># {{ tag }}</span>
                 </span>

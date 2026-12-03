@@ -30,7 +30,6 @@ public record KnowledgeQuestion(
         if (summary != null) {
             summary = summary.trim();
             if (summary.isEmpty()) summary = null;
-            else if (summary.length() > 500) throw new IllegalArgumentException("摘要长度不能超过500个字符");
         }
         if (sourceUrl != null) {
             sourceUrl = sourceUrl.trim();

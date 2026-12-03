@@ -150,7 +150,7 @@ onMounted(() => {
             <ArrowUpRight class="starred-arrow" :size="16" aria-hidden="true" />
           </div>
           <h3>{{ formatPromptPreview(entry.questionText) }}</h3>
-          <p v-if="entry.summary" class="starred-summary">{{ entry.summary }}</p>
+          <p v-if="entry.summary" class="starred-summary">{{ formatPromptPreview(entry.summary) }}</p>
         </RouterLink>
       </div>
     </section>
@@ -207,7 +207,7 @@ onMounted(() => {
       <p v-else-if="!recentItems.length" class="home-status">暂无内容</p>
       <div v-else class="recent-list">
         <RouterLink v-for="(item, index) in recentItems" :key="item.id" :to="`/entries/${item.id}`" class="recent-item stagger-enter" :style="{ '--stagger-index': index }">
-          <SmartIcon class="recent-icon" :text="item.questionText" :size="18" />
+          <SmartIcon class="recent-icon" :text="formatPromptPreview(item.questionText)" :size="18" />
           <span class="recent-title">{{ formatPromptPreview(item.questionText) }}</span>
           <span :class="['entry-type-badge', 'recent-type-badge', `type-${normalizeEntryType(item.entryType)}`]">{{ ENTRY_TYPE_META[normalizeEntryType(item.entryType)].short }}</span>
           <ArrowUpRight class="recent-arrow" :size="18" aria-hidden="true" />

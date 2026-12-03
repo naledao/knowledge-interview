@@ -1,3 +1,5 @@
+import { isHtmlAnswer } from './answerFormat'
+
 export type PromptInlineSegment =
   | { kind: 'text'; text: string }
   | { kind: 'strong'; text: string }
@@ -151,5 +153,11 @@ export function parseQuestionPrompt(source: string | null | undefined): ParsedQu
 /** 清洗列表卡片中的题干文本：折叠连续换行与多余空白，避免多段长题干撑坏列表布局。 */
 export function formatPromptPreview(source: string | null | undefined): string {
   if (!source) return ''
-  return source.replace(/\s+/g, ' ').trim()
+  if (!isHtmlAnswer(source)) return source.replace(/\s+/g, ' ').trim()
+  // 使用惰性模板提取可读文字，不挂载 DOM、不执行脚本或加载资源。
+  const template = document.createElement('template')
+  template.innerHTML = source
+  template.content.querySelectorAll('script, style, title, meta, link, base, noscript, template, iframe, object, embed, [hidden]').forEach((node) => node.remove())
+  template.content.querySelectorAll('p, div, section, article, h1, h2, h3, h4, h5, h6, li, br, tr, td, th, pre, blockquote').forEach((node) => node.after(document.createTextNode(' ')))
+  return (template.content.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
