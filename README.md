@@ -161,7 +161,7 @@ cd backend
 
 接入时需确保后端服务可访问，并根据实际 MCP 服务协议、接口地址和认证配置设置客户端。
 
-工具定义位于后端各业务模块的 `*Tools.java` 文件中，可结合 [知识整理提示词](backend/src/main/resources/prompts/knowledge-organize.md) 使用。
+整理知识前，AI 客户端应调用只读工具 `get_knowledge_organize_rules` 获取完整规范；支持 MCP Prompts 的客户端也可获取 `organize_knowledge` 提示词。两个入口共用同一份 [知识整理规范](backend/src/main/resources/prompts/knowledge-organize.md)。
 
 ## Android 客户端
 

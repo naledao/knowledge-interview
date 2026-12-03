@@ -43,9 +43,9 @@ spring:
         type: ${MCP_SERVER_TYPE:SYNC}
         instructions: >-
           本个人通用知识库采用领域分类(Category)→知识专题(Topic)→知识条目(Question工具，支持 note/qa/guide/cheatsheet 与 tags)三级结构；分类表示领域，专题组织笔记，具体内容存入条目。
-          整理前请获取 organize_knowledge 提示词，先查询并复用已有分类和主题，避免重复创建。
+          整理前请调用 get_knowledge_organize_rules 工具获取完整知识整理规范；支持 MCP Prompts 的客户端也可以通过 organize_knowledge 提示词获取同一份规范。先查询并复用已有分类和主题，避免重复创建。
           创建知识条目时必须同时传入 1–4 个精准标签（先用 list_knowledge_tags 复用已有标签），不得留空；整理已有条目时发现缺少标签也应补齐。
-          创建或更新问题的非空 answerText 必须是完整的浅色主题 HTML 文档，包含 DOCTYPE、html/head/body、内联 CSS 和移动端 viewport；按需使用内联 JavaScript，不使用 Markdown 代码围栏或外部资源。
+          创建或更新知识条目时，题干 questionText、非空摘要 summary 和非空正文 answerText 均应使用完整的浅色主题 HTML 文档，包含 DOCTYPE、html/head/body、内联 CSS 和移动端 viewport；按需使用内联 JavaScript，不使用 Markdown 代码围栏或外部资源。
           MCP 写入工具会校验新提交的答案格式，不符合要求时请根据错误信息修正后重试；已有答案不强制转换。
           整理完成并核对后，若本次有写入，调用 backup_database 触发数据库备份（调用后立即返回，备份在服务端后台串行执行，无需重复调用）。
           AI Agent 负责知识提取与组织；本 MCP 负责校验、CRUD 与按需触发数据库备份。

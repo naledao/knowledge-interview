@@ -68,7 +68,7 @@ class McpEndpointIntegrationTests {
                 """;
         HttpResponse<String> initResponse = postMcp(mcpUri, authHeader, null, initializeBody);
         assertThat(initResponse.statusCode()).isEqualTo(HttpStatus.OK.value());
-        assertThat(initResponse.body()).contains("knowledge-mcp");
+        assertThat(initResponse.body()).contains("knowledge-mcp", "get_knowledge_organize_rules");
 
         String sessionId = initResponse.headers().firstValue("Mcp-Session-Id").orElse(null);
         if (expectSessionId) {
@@ -101,7 +101,7 @@ class McpEndpointIntegrationTests {
                 sessionId,
                 "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}");
         assertThat(toolsResponse.statusCode()).isEqualTo(HttpStatus.OK.value());
-        assertThat(toolsResponse.body()).contains("list_knowledge_categories");
+        assertThat(toolsResponse.body()).contains("list_knowledge_categories", "get_knowledge_organize_rules");
 
         HttpResponse<String> promptsResponse = postMcp(
                 mcpUri,
@@ -110,6 +110,21 @@ class McpEndpointIntegrationTests {
                 "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"prompts/list\",\"params\":{}}");
         assertThat(promptsResponse.statusCode()).isEqualTo(HttpStatus.OK.value());
         assertThat(promptsResponse.body()).contains("organize_knowledge");
+
+        // 两种协议下均校验工具调用与标准提示词调用，确保兼容仅支持 Tools 的客户端。
+        HttpResponse<String> rulesResponse = postMcp(mcpUri, authHeader, sessionId,
+                """
+                {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_knowledge_organize_rules","arguments":{}}}
+                """);
+        assertThat(rulesResponse.statusCode()).isEqualTo(HttpStatus.OK.value());
+        assertThat(rulesResponse.body()).contains("knowledge-mcp 个人通用知识库整理规范", "questionText", "answerText", "summary");
+
+        HttpResponse<String> promptResult = postMcp(mcpUri, authHeader, sessionId,
+                """
+                {"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":"organize_knowledge","arguments":{}}}
+                """);
+        assertThat(promptResult.statusCode()).isEqualTo(HttpStatus.OK.value());
+        assertThat(promptResult.body()).contains("knowledge-mcp 个人通用知识库整理规范", "questionText", "answerText", "summary");
     }
 
     private static HttpResponse<String> postMcp(URI mcpUri, String authHeader, String sessionId, String body)
