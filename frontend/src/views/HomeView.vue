@@ -39,6 +39,8 @@ const categoryPages = ref(0)
 let categoryRequestSeq = 0
 
 const overviewLoading = ref(true)
+/** 题目总数；尚未加载成功时为 null，不展示。 */
+const questionTotal = ref<number | null>(null)
 const recentError = ref('')
 const recentItems = ref<KnowledgeQuestion[]>([])
 const starredEntries = ref<KnowledgeQuestion[]>([])
@@ -84,10 +86,12 @@ async function loadOverview() {
       getTags().catch(() => [] as KnowledgeTag[]),
     ])
     recentItems.value = recentData.items.slice(0, 5)
+    questionTotal.value = recentData.total
     starredEntries.value = starredData?.items ?? []
     hotTags.value = tagData.filter((item) => item.entryCount > 0).slice(0, 16)
   } catch (cause) {
     recentItems.value = []
+    questionTotal.value = null
     starredEntries.value = []
     hotTags.value = []
     recentError.value = '加载失败，请重试'
@@ -121,7 +125,10 @@ onMounted(() => {
 <template>
   <div class="home-page">
     <section class="home-hero" aria-labelledby="home-title">
-      <p class="home-kicker"><Sparkles :size="15" aria-hidden="true" />个人知识库 · 知识空间</p>
+      <div class="home-kicker-row">
+        <p class="home-kicker"><Sparkles :size="15" aria-hidden="true" />个人知识库 · 知识空间</p>
+        <p v-if="questionTotal !== null" class="home-kicker home-total">题目总数 <strong>{{ questionTotal }}</strong></p>
+      </div>
       <h1 id="home-title">探索与沉淀你的个人知识</h1>
       <p class="home-subtitle">直接搜索，按领域浏览，或随手回顾一篇笔记。</p>
       <form class="home-search" role="search" @submit.prevent="search">
@@ -223,7 +230,8 @@ onMounted(() => {
 .home-hero { position: relative; overflow: hidden; padding: 24px 28px; border: 1px solid #e1e9f4; border-radius: var(--hero-radius); background: radial-gradient(circle at 93% 8%, #dbeafe 0, transparent 34%), linear-gradient(125deg, #eef5ff, #f8faff 67%, #f0efff); box-shadow: 0 12px 28px rgba(30, 64, 175, .05); }
 .home-hero::after { content: ''; position: absolute; right: -72px; top: -76px; width: 170px; height: 170px; border: 24px solid rgba(99, 102, 241, .06); border-radius: 50%; pointer-events: none; }
 .home-hero > * { position: relative; z-index: 1; }
-.home-kicker { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 4px 10px; border: 1px solid #d4e2ff; border-radius: 99px; background: #ffffffa8; color: #3367b5; font-size: 12px; font-weight: 700; }
+.home-kicker-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }
+.home-kicker { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 4px 10px; border: 1px solid #d4e2ff; border-radius: 99px; background: #ffffffa8; color: #3367b5; font-size: 12px; font-weight: 700; }
 .home-hero h1 { margin: 0; font-size: clamp(22px, 3vw, 30px); line-height: 1.3; letter-spacing: -.03em; font-weight: 800; }
 .home-subtitle { margin: 8px 0 16px; color: #677992; font-size: 14px; }
 .home-search { display: flex; align-items: center; gap: 10px; width: min(100%, 690px); padding: 5px 5px 5px 14px; border: 1px solid #cedaeb; border-radius: 12px; background: #fff; box-shadow: 0 4px 16px rgba(30, 64, 175, .055); }
