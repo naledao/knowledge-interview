@@ -220,7 +220,7 @@ java -jar target/backend-0.0.1-SNAPSHOT.jar
 
 项目通过 GitHub Actions 在 `main` 分支更新后触发自动部署，也支持手动触发。
 
-部署流程包括前后端构建、JAR 打包、SSH 与 rsync 增量上传、SHA-256 校验、应用重启、健康检查以及失败时尝试回滚。
+部署流程包括前后端构建、JAR 打包、SSH 与 rsync 增量上传、SHA-256 校验、应用重启、健康检查以及失败时尝试回滚。部署脚本启动应用时限制 JVM 内存（最大堆 256m、元空间 128m）、使用串行 GC，并将 Tomcat 最大线程数设为 10。
 
 详细配置参见 [GitHub Actions 自动部署说明](.github/DEPLOYMENT.md)。
 

@@ -13,6 +13,24 @@ jar="$dir/app.jar"
 pidfile="$dir/app.pid"
 logfile="$dir/app.log"
 
+# JVM 资源限制：初始堆 64m、最大堆 256m、线程栈 256k、串行 GC，并限制代码缓存与元空间。
+# EnableJVMCI 是实验参数，必须先解锁；关闭 JVMCI 后使用标准 C2 编译器。
+jvm_opts=(
+  -Xms64m
+  -Xmx256m
+  -Xss256k
+  -XX:+UseSerialGC
+  -XX:ReservedCodeCacheSize=64m
+  -XX:MaxMetaspaceSize=128m
+  -XX:+UnlockExperimentalVMOptions
+  -XX:-EnableJVMCI
+)
+# 应用启动参数：限制 Tomcat 工作线程数量。
+app_opts=(
+  --server.tomcat.threads.max=10
+  --server.tomcat.threads.min-spare=2
+)
+
 java_bin="$(command -v java || true)"
 if [[ -z "$java_bin" ]] || ! command -v nohup >/dev/null || ! command -v curl >/dev/null; then
   echo '服务器必须安装 Java 17+、nohup 和 curl' >&2
@@ -55,7 +73,7 @@ stop_app() {
 start_app() {
   # 关闭标准输入并重定向输出，确保 SSH 会话结束后 Java 进程继续运行。
   cd "$dir"
-  nohup "$java_bin" -jar "$jar" "--server.port=$port" </dev/null >>"$logfile" 2>&1 &
+  nohup "$java_bin" "${jvm_opts[@]}" -jar "$jar" "--server.port=$port" "${app_opts[@]}" </dev/null >>"$logfile" 2>&1 &
   printf '%s\n' "$!" > "$pidfile"
 }
 
