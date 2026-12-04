@@ -54,6 +54,16 @@ public class AiActivity extends Activity {
     private int proxyGeneration;
     private LinearLayout errorPanel;
     private static final String AI_URL = "https://frp.kangnasi.xyz:4400/#t=c0b77c9dca887f35c7eca68a6da3f520";
+    // T3 Code 入口：配对链接只能使用一次，配对成功后直接访问首页
+    private static final int T3_PORT = 3773;
+    private static final String T3_HOME_URL = "https://frp.kangnasi.xyz:3773/";
+    private static final String T3_PAIR_URL = "https://frp.kangnasi.xyz:3773/pair#token=8XBWZ9YRLJCU";
+    private static final String T3_PREFS = "ai_t3_entry";
+    private static final String T3_PAIRED_URL_KEY = "paired_url";
+    private static final String STATE_T3_SELECTED = "t3_selected";
+    private Button entryButton;
+    private boolean t3Selected;
+    private boolean clearHistoryPending;
     private android.app.Dialog authDialog;
     private AiCredentialStore credentialStore;
     private AiCredentialStore.Credentials pendingCredentials;
@@ -77,6 +87,7 @@ public class AiActivity extends Activity {
                 R.anim.slide_out_right_fade
         );
         credentialStore = new AiCredentialStore(this);
+        t3Selected = state != null && state.getBoolean(STATE_T3_SELECTED);
         getWindow().setStatusBarColor(Color.WHITE);
         getWindow().setNavigationBarColor(Color.WHITE);
 
@@ -106,6 +117,11 @@ public class AiActivity extends Activity {
         title.setTypeface(null, Typeface.BOLD);
         titleGroup.addView(title);
         toolbar.addView(titleGroup, new LinearLayout.LayoutParams(0, dp(56), 1));
+
+        // 按钮文字显示的是点击后要切换到的目标
+        entryButton = action(t3Selected ? "Antigravity" : "T3 Code", v -> switchEntry());
+        entryButton.setAllCaps(false);
+        toolbar.addView(entryButton);
 
         refreshButton = action("刷新", v -> {
             MotionHelper.animateBounce(refreshButton);
@@ -150,6 +166,11 @@ public class AiActivity extends Activity {
             }
 
             @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                rememberT3Pairing(url);
+            }
+
+            @Override
             public void onReceivedHttpAuthRequest(WebView view, HttpAuthHandler handler, String host, String realm) {
                 handleAuthentication(handler, host, realm);
             }
@@ -166,6 +187,11 @@ public class AiActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 WebViewZoomGuard.lockPageViewport(view);
+                // 切换入口后清空历史，避免返回键跳回另一个入口
+                if (clearHistoryPending && url != null && (Uri.parse(url).getPort() == T3_PORT) == t3Selected) {
+                    clearHistoryPending = false;
+                    view.clearHistory();
+                }
                 if (!mainLoadFailed && isAllowed(url) && pendingCredentials != null && authDialog == null) {
                     AiCredentialStore.Credentials accepted = pendingCredentials;
                     pendingCredentials = null;
@@ -348,7 +374,7 @@ public class AiActivity extends Activity {
         if (address == null || address.isEmpty()) return false;
         Uri uri = Uri.parse(address);
         return "https".equalsIgnoreCase(uri.getScheme()) && AI_HOST.equalsIgnoreCase(uri.getHost())
-                && uri.getPort() == 4400 && uri.getUserInfo() == null;
+                && (uri.getPort() == 4400 || uri.getPort() == T3_PORT) && uri.getUserInfo() == null;
     }
 
     private void handleAuthentication(HttpAuthHandler handler, String host, String realm) {
@@ -652,7 +678,33 @@ public class AiActivity extends Activity {
         authAttempted = false;
         pendingCredentials = null;
         mainLoadFailed = false;
-        webView.loadUrl(AI_URL);
+        webView.loadUrl(t3Selected ? t3Address() : AI_URL);
+    }
+
+    /** 在原 AI 助手与 T3 Code 之间切换；代理配置应用中时忽略点击。 */
+    private void switchEntry() {
+        if (applyingProxy) return;
+        t3Selected = !t3Selected;
+        entryButton.setText(t3Selected ? "Antigravity" : "T3 Code");
+        clearHistoryPending = true;
+        webView.stopLoading();
+        loadAddress();
+    }
+
+    /** 当前配对链接尚未配对成功时返回配对链接，否则返回首页。 */
+    private String t3Address() {
+        String paired = getSharedPreferences(T3_PREFS, MODE_PRIVATE).getString(T3_PAIRED_URL_KEY, null);
+        return T3_PAIR_URL.equals(paired) ? T3_HOME_URL : T3_PAIR_URL;
+    }
+
+    /** 页面离开 /pair 视为配对成功；更换配对链接后会重新配对。 */
+    private void rememberT3Pairing(String address) {
+        if (!t3Selected || mainLoadFailed || !isAllowed(address)) return;
+        Uri uri = Uri.parse(address);
+        String path = uri.getPath();
+        if (uri.getPort() != T3_PORT || (path != null && path.startsWith("/pair"))) return;
+        getSharedPreferences(T3_PREFS, MODE_PRIVATE).edit().putString(T3_PAIRED_URL_KEY, T3_PAIR_URL).apply();
+        android.webkit.CookieManager.getInstance().flush();
     }
 
     private void reloadPage() {
@@ -715,6 +767,7 @@ public class AiActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         webView.saveState(state);
+        state.putBoolean(STATE_T3_SELECTED, t3Selected);
         super.onSaveInstanceState(state);
     }
 
