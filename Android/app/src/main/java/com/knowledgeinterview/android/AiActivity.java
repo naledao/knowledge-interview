@@ -57,7 +57,7 @@ public class AiActivity extends Activity {
     // T3 Code 入口：配对链接只能使用一次，配对成功后直接访问首页
     private static final int T3_PORT = 3773;
     private static final String T3_HOME_URL = "https://frp.kangnasi.xyz:3773/";
-    private static final String T3_PAIR_URL = "https://frp.kangnasi.xyz:3773/pair#token=8XBWZ9YRLJCU";
+    private static final String T3_PAIR_URL = "https://frp.kangnasi.xyz:3773/pair#token=P6EUW3QMS7XR";
     private static final String T3_PREFS = "ai_t3_entry";
     private static final String T3_PAIRED_URL_KEY = "paired_url";
     private static final String STATE_T3_SELECTED = "t3_selected";
